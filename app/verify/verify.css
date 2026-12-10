@@ -1,0 +1,35 @@
+.verify-page { max-width:760px; margin:0 auto; padding:28px 20px 64px; }
+.verify-header { margin-bottom:36px; }
+.verify-intro h1 { font-size:32px; letter-spacing:-.6px; margin:0 0 10px; }
+.verify-intro > p.muted { max-width:620px; line-height:1.55; }
+.verify-form { display:flex; gap:10px; margin:22px 0 28px; }
+.verify-form input { flex:1; min-width:0; min-height:42px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; background:white; }
+.verify-result h2 { font-size:26px; margin:2px 0 8px; letter-spacing:-.4px; }
+.verify-result h3 { font-size:17px; margin:4px 0 12px; }
+.verify-result code { font-size:12px; word-break:break-all; }
+.verify-result code.wrap { display:block; margin-top:6px; padding:8px 10px; background:var(--bg); border-radius:8px; }
+.verdict { border-left:5px solid var(--line); }
+.verdict.ok { border-left-color:var(--pay); }
+.verdict.bad { border-left-color:var(--ask); }
+.verdict.unknown { border-left-color:var(--hold); }
+.verdict-line { font-weight:600; margin:10px 0 0; }
+.verdict.ok .verdict-line { color:var(--pay); }
+.verdict.bad .verdict-line { color:var(--ask); }
+.verdict.unknown .verdict-line { color:var(--hold); }
+.verify-matches { width:100%; border-collapse:collapse; margin-top:6px; }
+.verify-matches th, .verify-matches td { text-align:left; padding:9px 4px; border-bottom:1px solid var(--line); font-size:14px; }
+.verify-matches th { font-weight:500; width:45%; }
+.verify-matches tr.ok td { color:var(--pay); }
+.verify-matches tr.bad td, .verify-matches tr.bad th { color:var(--ask); font-weight:600; }
+.verify-checks { margin:10px 0 0; padding-left:0; list-style:none; }
+.verify-checks li { padding:6px 0 6px 26px; position:relative; font-size:14px; }
+.verify-checks li::before { position:absolute; left:2px; font-weight:700; }
+.verify-checks li.ok::before { content:"✓"; color:var(--pay); }
+.verify-checks li.bad::before { content:"✗"; color:var(--ask); }
+.verify-links { display:flex; flex-direction:column; gap:8px; }
+.file-check { margin-top:12px; font-size:14px; }
+.file-check input { margin-top:8px; display:block; }
+.file-check p { font-weight:600; margin:10px 0 0; }
+.file-check p.ok { color:var(--pay); }
+.file-check p.bad { color:var(--ask); }
+@media (max-width:560px) { .verify-form { flex-direction:column; } .verify-intro h1 { font-size:26px; } }

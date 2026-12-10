@@ -4,7 +4,7 @@ Payme pays a small business's supplier invoices in USDC (dollar invoices) or EUR
 
 > **Status:** working end to end on **Arc testnet**. It is not ready for real funds; see [Limits](#limits).
 
-Hosted at [payme.deplace.space](https://payme.deplace.space), application revision `3df2ad6`, released on **17 October 2026**. Try the isolated [judge demo](https://payme.deplace.space/demo) without signing in. It uses synthetic invoices and scripted chat, and cannot send payments. The Linux production build and all **92 tests** passed. Flagged invoice concerns now require owner review even during model outages and historical automatic retries; delayed confirmations cannot override a recorded rejection. The owner reports the hosted payment walkthrough completed. [Submission notes](SUBMISSION.md) distinguish zero customer adoption from verified testnet development activity.
+Hosted at [payme.deplace.space](https://payme.deplace.space). Try the [demo](https://payme.deplace.space/demo) without signing in: it uses synthetic invoices and scripted chat, and can't send payments.
 
 Follow-up release **`b77ff53`**, deployed at **2:19 PM PDT** (`2026-10-17T21:19:52Z`): blocked invoices now have a prominent blue **Dismiss invoice** button. Older invoice emails were recovered into their original accounts with saved attachments and a clear **Recovered** label. Their original email bodies and recipient lists were not retained; the inbox explains this rather than inventing message text.
 
@@ -56,7 +56,6 @@ Typed chat uses the existing OpenRouter configuration and saves conversations pe
 | `scripts/` | Deploy the contracts, set up Circle wallets, run the scheduler, run the agent on one file |
 | `test/` | Contract tests (Solidity) and agent tests (Node) |
 | `deployments/` | Addresses of the deployed contracts |
-| `deploy/` | How the hosted instance runs: systemd services, tunnel config, backups |
 
 ## What it uses
 
@@ -86,7 +85,7 @@ npm test                # contract and agent tests
    npm run scheduler                 # pays held and approved invoices when due; leave it running
    ```
 
-   Run a local scheduler only with a separate test workspace. For the existing hosted business, the server owns the current `data/` and `receipts/`; the older local copies must not drive payments. Even after a download, a local snapshot becomes stale as soon as the server processes more work. See `deploy/README.md` for state-refresh precautions.
+   Run a local scheduler only with a separate test workspace. For the existing hosted business, the server owns the current `data/` and `receipts/`; the older local copies must not drive payments. Even after a download, a local snapshot becomes stale as soon as the server processes more work.
 
 For production, build with `npm run build` and serve with `npm start`, and run the scheduler as a long-running service (or call `/api/cron/scheduler` with `CRON_SECRET` from a cron job).
 

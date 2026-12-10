@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 64" role="img" aria-label="Payme">
+  <rect width="64" height="64" rx="21" fill="#2c65ff"/><path d="M22 18v32" stroke="#fff" stroke-width="7" stroke-linecap="round"/><circle cx="33" cy="28.5" r="10.5" fill="none" stroke="#fff" stroke-width="7"/><circle cx="49" cy="49" r="4.5" fill="#b9ceff"/>
+  <text x="80" y="45" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="40" font-weight="650" letter-spacing="-2.4" fill="#ffffff">Payme<tspan fill="#2c65ff">.</tspan></text>
+</svg>

@@ -1,46 +1,49 @@
-// Move a business from its v2 vault (USDC only) to a v3 vault (USDC and EURC). Payme's
-// agent creates the new vault, owned by the same wallet, with the old vault's cap. Rules
-// do not carry over: the owner signs each supplier again. If the old vault still holds
-// USDC, the owner withdraws it to their wallet (returned as a Circle challenge) and can
-// then add it to the new vault.
+// Move a business from an older vault (v2: USDC only; v3: no Walrus records) to a v4 vault,
+// where every payment carries the Walrus record that justifies it. The old vault is emptied
+// first: while it holds anything, this returns one Circle challenge per token for the owner to
+// confirm, and the business stays where it is. Called again once the old vault is empty, it has
+// Payme's agent create the new vault, owned by the same wallet, with the old vault's USDC cap.
+// Rules do not carry over: the owner signs each supplier again.
 import { randomUUID } from "node:crypto";
-import { encodeFunctionData, erc20Abi, formatUnits, parseAbi } from "viem";
-import { USDC, publicClient } from "../../../../src/arc.ts";
+import { erc20Abi, type Address } from "viem";
+import { EURC, USDC, publicClient } from "../../../../src/arc.ts";
 import { userWallets } from "../../../../src/web/circle-user.ts";
 import { HttpError, limit, requireBusiness, route } from "../../../../src/web/http.ts";
 import { createVaultFor } from "../../../../src/web/platform.ts";
-import { CURRENT_VAULT_VERSION, needsNewVault, saveBusiness } from "../../../../src/web/store.ts";
-
-const v2Abi = parseAbi(["function cap() view returns (uint256)", "function withdraw(address to, uint256 amount)"]);
+import { needsNewVault, saveBusiness } from "../../../../src/web/store.ts";
+import { moveVaultStep, oldVaultAbi } from "../../../../src/web/vault-move.ts";
 
 export const POST = route(async (req) => {
   const { userToken } = (await req.json()) as { userToken?: string };
   const { session, business } = await requireBusiness(userToken);
-  limit(`upgrade:${session.uid}`, 3, 60 * 60 * 1000, "vault moves");
+  // A move takes two calls (empty the old vault, then move), and a closed Circle window starts it again.
+  limit(`upgrade:${session.uid}`, 10, 60 * 60 * 1000, "vault moves");
   if (!needsNewVault(business)) throw new HttpError(409, "Your vault is already up to date.");
 
-  const old = business.vault;
-  const [cap, leftover] = await Promise.all([
-    publicClient.readContract({ address: old, abi: v2Abi, functionName: "cap" }),
-    publicClient.readContract({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [old] }),
-  ]);
-  const { vault, tx } = await createVaultFor(business.ownerAddress, formatUnits(cap, 6));
-
-  business.previousVaults = [...(business.previousVaults ?? []), { vault: old, suppliers: business.suppliers, movedAt: new Date().toISOString() }];
-  business.vault = vault;
-  business.vaultTx = tx;
-  business.vaultVersion = CURRENT_VAULT_VERSION;
-  business.suppliers = [];
-  saveBusiness(business);
-
-  if (leftover === 0n) return { vault };
-  const { data } = await userWallets().createUserTransactionContractExecutionChallenge({
-    userToken: userToken!,
-    walletId: business.ownerWalletId,
-    contractAddress: old,
-    callData: encodeFunctionData({ abi: v2Abi, functionName: "withdraw", args: [business.ownerAddress, leftover] }),
-    fee: { type: "level", config: { feeLevel: "MEDIUM" } },
-    idempotencyKey: randomUUID(),
+  return moveVaultStep(business, {
+    async readOld(old, version) {
+      const balanceOf = (token: Address) => publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [old] });
+      const [cap, usdc, eurc] = await Promise.all([
+        version === 2
+          ? publicClient.readContract({ address: old, abi: oldVaultAbi[2], functionName: "cap" })
+          : publicClient.readContract({ address: old, abi: oldVaultAbi[3], functionName: "capOf", args: [USDC] }),
+        balanceOf(USDC),
+        version === 2 ? Promise.resolve(0n) : balanceOf(EURC),
+      ]);
+      return { cap, USDC: usdc, EURC: eurc };
+    },
+    async challenge(call) {
+      const { data } = await userWallets().createUserTransactionContractExecutionChallenge({
+        userToken: userToken!,
+        walletId: business.ownerWalletId,
+        contractAddress: business.vault,
+        callData: call.callData,
+        fee: { type: "level", config: { feeLevel: "MEDIUM" } },
+        idempotencyKey: randomUUID(),
+      });
+      return data?.challengeId ?? null;
+    },
+    createVault: createVaultFor,
+    save: saveBusiness,
   });
-  return { vault, withdrawChallengeId: data?.challengeId ?? null, leftover: formatUnits(leftover, 6) };
 });

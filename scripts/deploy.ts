@@ -95,7 +95,7 @@ const record = {
   deployer: account.address,
   usdc: USDC,
   eurc: EURC,
-  vaultVersion: 3,
+  vaultVersion: 4,
   factory: { address: factory, tx: factoryHash, block: Number(factoryReceipt.blockNumber) },
   vaults: [
     {

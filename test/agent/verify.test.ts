@@ -1,0 +1,84 @@
+import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex } from "viem";
+import { USDC } from "../../src/arc.ts";
+import { classifyPaidLogs, compareRecord, type PaidFacts } from "../../src/web/verify.ts";
+
+const vault: Address = getAddress("0x00000000000000000000000000000000000000aa");
+const stranger: Address = getAddress("0x00000000000000000000000000000000000000cc");
+const payee: Address = getAddress("0x00000000000000000000000000000000000000bb");
+const invoiceId: Hex = `0x${"cd".repeat(32)}`;
+const record: Hex = "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+const v4 = parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex, bytes32 record)"]);
+const v3 = parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex)"]);
+
+function v4Log(address: Address) {
+  return {
+    address,
+    topics: encodeEventTopics({ abi: v4, eventName: "Paid", args: { ruleId: 2n, invoiceId, payee } }) as [Hex, ...Hex[]],
+    data: encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }], [USDC, 2_000_000n, 0n, record]),
+  };
+}
+function v3Log(address: Address) {
+  return {
+    address,
+    topics: encodeEventTopics({ abi: v3, eventName: "Paid", args: { ruleId: 2n, invoiceId, payee } }) as [Hex, ...Hex[]],
+    data: encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }], [USDC, 2_000_000n, 0n]),
+  };
+}
+const otherLog = { address: vault, topics: [`0x${"11".repeat(32)}`] as [Hex], data: "0x" as Hex };
+
+const chain: PaidFacts = { vault, ruleId: 2, invoiceId, payee, token: USDC, amount: 2_000_000n, periodIndex: 0n, record };
+const matching = { vault: vault.toLowerCase(), ruleId: 2, invoiceId, payee: payee.toLowerCase(), token: USDC, amount: "2000000" };
+
+describe("classifyPaidLogs: is this transaction a Payme payment with a record?", () => {
+  const trusted = new Set([vault.toLowerCase()]);
+  const agent: Address = getAddress("0x00000000000000000000000000000000000000ad");
+  const byAgent = { from: agent, agents: new Set([agent.toLowerCase()]) };
+
+  it("no Paid event at all: not found", () => {
+    assert.deepEqual(classifyPaidLogs([otherLog], trusted, byAgent), { kind: "not-found" });
+    assert.deepEqual(classifyPaidLogs([], trusted, byAgent), { kind: "not-found" });
+  });
+
+  it("a Paid event from a contract Payme didn't create: not a Payme payment", () => {
+    assert.deepEqual(classifyPaidLogs([v4Log(stranger)], trusted, byAgent), { kind: "not-payme" });
+    assert.deepEqual(classifyPaidLogs([v3Log(stranger)], trusted, byAgent), { kind: "not-payme" });
+  });
+
+  it("a Payme vault's payment from before records existed", () => {
+    assert.deepEqual(classifyPaidLogs([v3Log(vault)], trusted, byAgent), { kind: "before-records" });
+  });
+
+  it("a v4 payment from a Payme vault that Payme's agent didn't send: not vouched for", () => {
+    // The vault's owner can make any address its agent and pay with a record they wrote.
+    assert.deepEqual(classifyPaidLogs([v4Log(vault)], trusted, { ...byAgent, from: stranger }), { kind: "not-agent" });
+  });
+
+  it("a v4 payment from a Payme vault yields the on-chain facts, record included", () => {
+    assert.deepEqual(classifyPaidLogs([otherLog, v4Log(vault)], trusted, byAgent), { kind: "payment", chain });
+  });
+});
+
+describe("compareRecord: does the Walrus record describe this payment?", () => {
+  it("every field agrees (addresses compared without case)", () => {
+    assert.deepEqual(compareRecord(chain, matching), { vault: true, payee: true, token: true, amount: true, invoiceId: true });
+  });
+
+  it("an amount off by one base unit is a mismatch", () => {
+    assert.equal(compareRecord(chain, { ...matching, amount: "2000001" }).amount, false);
+  });
+
+  it("a record from another vault is a mismatch even if the rest agrees", () => {
+    assert.equal(compareRecord(chain, { ...matching, vault: stranger }).vault, false);
+  });
+
+  it("a record that is missing fields or isn't an object matches nothing", () => {
+    const none = { vault: false, payee: false, token: false, amount: false, invoiceId: false };
+    assert.deepEqual(compareRecord(chain, {}), none);
+    assert.deepEqual(compareRecord(chain, null), none);
+    assert.deepEqual(compareRecord(chain, "not json"), none);
+    assert.deepEqual(compareRecord(chain, { ...matching, amount: 2_000_000 }).amount, false);
+  });
+});

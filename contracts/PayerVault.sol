@@ -94,7 +94,8 @@ contract PayerVault {
         address indexed payee,
         address token,
         uint256 amount,
-        uint256 periodIndex
+        uint256 periodIndex,
+        bytes32 record
     );
     event Withdrawn(address indexed token, address indexed to, uint256 amount);
 
@@ -103,6 +104,7 @@ contract PayerVault {
     error NotOwnerOrAgent();
     error ZeroAddress();
     error ZeroAmount();
+    error MissingRecord();
     error TokenNotAllowed(address token);
     error InvalidSignature();
     error ApprovalAlreadyUsed(bytes32 digest);
@@ -194,10 +196,13 @@ contract PayerVault {
 
     /// @notice Pay an invoice under a rule. `payee` is the address the agent read from
     ///         the invoice; if it differs from the rule's supplier, the payment reverts
-    ///         instead of being redirected.
-    function pay(uint256 ruleId, bytes32 invoiceId, address payee, uint256 amount) external {
+    ///         instead of being redirected. `record` is the Walrus blob ID of the public
+    ///         record that justifies this payment; it is required and emitted in `Paid`, so
+    ///         every payment points at the document anyone can fetch and check it against.
+    function pay(uint256 ruleId, bytes32 invoiceId, address payee, uint256 amount, bytes32 record) external {
         if (msg.sender != agent) revert NotAgent();
         if (amount == 0) revert ZeroAmount();
+        if (record == bytes32(0)) revert MissingRecord();
         if (block.timestamp >= expiresAt) revert VaultExpired(expiresAt);
 
         Rule storage rule_ = _rules[ruleId];
@@ -223,7 +228,7 @@ contract PayerVault {
         spentOf[token] += amount;
 
         _transfer(token, payee, amount);
-        emit Paid(ruleId, invoiceId, payee, token, amount, periodIndex);
+        emit Paid(ruleId, invoiceId, payee, token, amount, periodIndex, record);
     }
 
     // ---- Owner ----

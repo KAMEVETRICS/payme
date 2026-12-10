@@ -1,5 +1,8 @@
 // Which email each browser (Circle device id) asked to sign in with, for 15 minutes.
-// Step 2 of sign-in takes the email from here instead of from the browser.
+// Step 2 of sign-in takes the email from here instead of from the browser. It is still only
+// what was typed: Circle doesn't tell the server which email a sign-in used (its user record
+// has no email), so the session's email is shown back to its own session and never trusted.
+// The owner is their Circle user id, which Circle does verify.
 const TTL = 15 * 60 * 1000;
 const byDevice = new Map<string, { email: string; at: number }>();
 

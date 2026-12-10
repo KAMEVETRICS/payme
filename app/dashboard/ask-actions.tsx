@@ -33,7 +33,8 @@ export function AskActions({
         prepare: "/api/approvals/prepare",
         confirm: "/api/approvals/confirm",
         body: { receiptId },
-        onStatus: (text) => setMessage({ text }),
+        // After signing, the server stores the payment's record on Walrus before paying (10–30 s).
+        onStatus: (text) => setMessage({ text: text.startsWith("Approved.") ? "Approved. Storing the record on Walrus, then paying…" : text }),
       });
       setMessage({ text: payment.status === "paid" ? "Approved and paid." : "Approved; the payment has not gone out yet." });
       router.refresh();
@@ -103,7 +104,7 @@ export function RetryPayment({ receiptId }: { receiptId: string }) {
   return (
     <>
       <button className="secondary" onClick={retry} disabled={busy} style={{ marginTop: 8 }}>
-        {busy ? "Trying…" : "Try the payment again"}
+        {busy ? "Storing the record on Walrus…" : "Try the payment again"}
       </button>
       {error && <p className="error" style={{ marginTop: 8, marginBottom: 0 }}>{error}</p>}
     </>

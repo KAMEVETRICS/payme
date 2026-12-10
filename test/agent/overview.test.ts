@@ -74,3 +74,14 @@ test("historical automatic payments with flagged concerns return to review befor
   assert.equal(itemState(old, [approved]).state, "unpaid");
   assert.equal(itemState({ ...old, payment: paid }).state, "done");
 });
+
+test("an invoice left behind on an old vault counts as not carried over, and the chat is told to have it sent again", () => {
+  const held = { ...invoice("held"), payment: null, decision: { action: "hold" as const, reason: "Not due", holdUntil: "2026-12-12", by: "model" as const } };
+  const moved: Resolution = { kind: "left-behind", receiptId: "held", vault, at: "2026-12-10T12:00:00Z", by: "Payer" };
+  const answers = new Map([["held", [moved]]]);
+  const { counts, payments } = buildOverview([held], answers, new Date("2026-12-10T13:00:00Z"));
+  assert.deepEqual(counts, { paid: 0, held: 0, review: 0, unpaid: 0, rejected: 0, "left-behind": 1 });
+  assert.equal(payments[0].status, "left-behind");
+  assert.match(invoiceContext([held], answers)[0].currentReason, /send it again/);
+  assert.equal(invoiceContext([held], answers)[0].holdUntil, null);
+});

@@ -7,19 +7,18 @@
 // The contract pays each invoice once, so running this twice cannot pay twice. Outcomes
 // are appended to the follow-up log; a retry that fails the same way as before is not
 // logged again.
+import { paymentAuthority, recordContext } from "../agent/records.ts";
 import type { Address } from "viem";
-import { WAIT_CHECKS, holdEndsAt, parseAmount, payableFromMs } from "../agent/checks.ts";
-import { payInvoice, type Payment } from "../agent/pay.ts";
+import { WAIT_CHECKS, heldPayableFrom, parseAmount } from "../agent/checks.ts";
+import { payInvoice, sameFailure, type Payment } from "../agent/pay.ts";
 import { checkInvoice } from "../agent/process.ts";
 import { readVaultState } from "../agent/vault.ts";
+import { storeMissingDecision } from "../agent/walrus-intake.ts";
 import type { Workspace } from "../agent/workspace.ts";
 import { decisionsFor, receiptIdOf } from "./activity.ts";
 import { SCHEDULER, addResolution, itemState, resolutionsFor } from "./resolutions.ts";
 
 export type Outcome = { business: string; invoice: string; outcome: string };
-
-const sameFailure = (a: Payment, b: Payment) =>
-  a.status !== "paid" && b.status === a.status && (a.status === "refused" ? a.reason === (b as typeof a).reason : true);
 
 const describe = (p: Payment) =>
   p.status === "paid" ? `paid ${p.txHash}` : p.status === "refused" ? `refused: ${p.reason}` : `not sent: ${p.error}`;
@@ -53,9 +52,15 @@ export async function runDueWork(workspaces: Workspace[]): Promise<Outcome[]> {
       const label = `${receipt.invoice.supplierName} ${receipt.invoice.invoiceNumber}`;
 
       if (state.state === "held") {
-        const vault = await readVaultState(workspace.vault);
         // Not before the hold ends, and never early: not before the invoice is due either.
-        const payFrom = Math.max(holdEndsAt(state.until), payableFromMs(receipt.invoice.dueDate));
+        const payFrom = heldPayableFrom(state.until, receipt.invoice.dueDate);
+        if (payFrom === null) {
+          const reason = `The date it was held until ("${state.until}") isn't a date Payme can read, so it needs your answer.`;
+          addResolution({ ...base, kind: "escalated", at: new Date().toISOString(), reason, checks: receipt.checks });
+          log(label, `needs the owner: ${reason}`);
+          continue;
+        }
+        const vault = await readVaultState(workspace.vault);
         if (Number(vault.chainTime) * 1000 < payFrom) continue;
 
         const fresh = await checkInvoice(receipt.invoice, workspace, vault);
@@ -73,6 +78,8 @@ export async function runDueWork(workspaces: Workspace[]): Promise<Outcome[]> {
           invoiceId: fresh.invoiceId,
           payee: receipt.invoice.payToAddress as Address,
           amount: fresh.amount,
+          record: recordContext(receipt, receiptId, "scheduler"),
+          storeDecision: () => storeMissingDecision(receipt, receiptId),
         });
         if (!payment) continue;
         addResolution({ ...base, kind: "scheduled", at: new Date().toISOString(), ruleId: fresh.rule.id, payment });
@@ -84,6 +91,9 @@ export async function runDueWork(workspaces: Workspace[]): Promise<Outcome[]> {
           invoiceId: receipt.invoiceId,
           payee: receipt.invoice.payToAddress as Address,
           amount: parseAmount(amount)!,
+          record: recordContext(receipt, receiptId, paymentAuthority(receipt.decision.action, state.approvedByOwner)),
+          previous: state.payment,
+          storeDecision: () => storeMissingDecision(receipt, receiptId),
         });
         if (!payment || sameFailure(state.payment, payment)) continue; // nothing has changed; do not log it again
         addResolution({ ...base, kind: "scheduled", at: new Date().toISOString(), ruleId: state.ruleId, payment });

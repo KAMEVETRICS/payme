@@ -269,6 +269,16 @@ export function holdEndsAt(holdUntil: string): number {
   return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(holdUntil) ? `${holdUntil}T00:00:00Z` : holdUntil);
 }
 
+/**
+ * From when (ms) the scheduler may pay a held invoice: once its hold ends, and never before
+ * it counts as due. Null if the hold's date can't be read; such a hold must never count as
+ * over (as NaN, every "not yet" comparison is false, so it would be paid at once).
+ */
+export function heldPayableFrom(holdUntil: string, dueDate: string | null): number | null {
+  const ends = holdEndsAt(holdUntil);
+  return Number.isNaN(ends) ? null : Math.max(ends, payableFromMs(dueDate));
+}
+
 export const ruleFor = (vault: VaultState, supplier: Supplier | undefined): RuleState | undefined =>
   supplier ? vault.rules.get(supplier.ruleId) : undefined;
 

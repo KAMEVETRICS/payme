@@ -2,7 +2,11 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { DemoWorkspace } from "../demo-workspace";
 
-export const metadata: Metadata = { title: "Payme · Demo", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Demo",
+  description: "A sample Payme workspace: balances, invoice history, supplier rules and the agent's decisions. No wallet is connected and no money moves.",
+  robots: { index: false, follow: false },
+};
 
 export default async function DemoPage({ params }: { params: Promise<{ tab?: string[] }> }) {
   const { tab = [] } = await params;

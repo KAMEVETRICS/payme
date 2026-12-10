@@ -1,0 +1,170 @@
+// Verify a Payme payment from its Arc transaction alone: read the vault's Paid event, take the
+// Walrus record ID it carries, fetch that record from Walrus and check it describes the same
+// payment. Only vaults Payme created count; anything else could emit a look-alike event. And
+// only payments Payme's agent sent: a vault's owner can make any address its agent, which
+// could then pay with a record it wrote itself.
+import { existsSync, readFileSync } from "node:fs";
+import { decodeEventLog, getAddress, parseAbi, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
+import { publicClient } from "../arc.ts";
+import { blobIdFromBytes32, blobUrl, bytes32FromBlobId } from "../walrus-ids.ts";
+import { listBusinesses } from "./store.ts";
+
+const PAID_V4 = parseAbi([
+  "event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex, bytes32 record)",
+]);
+const PAID_OLDER = [
+  parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex)"]),
+  parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, uint256 amount, uint256 periodIndex)"]),
+];
+
+/** What the chain says happened. */
+export type PaidFacts = {
+  vault: Address;
+  ruleId: number;
+  invoiceId: Hex;
+  payee: Address;
+  token: Address;
+  amount: bigint;
+  periodIndex: bigint;
+  record: Hex;
+};
+
+type Log = { address: Address; topics: [Hex, ...Hex[]] | []; data: Hex };
+export type Classified = { kind: "not-found" | "not-payme" | "not-agent" | "before-records" } | { kind: "payment"; chain: PaidFacts };
+
+/** Who sent the transaction, and the addresses Payme's agent pays from. */
+export type SentBy = { from: Address; agents: Set<string> };
+
+const decodes = (abi: (typeof PAID_OLDER)[number] | typeof PAID_V4, log: Log) => {
+  try {
+    return decodeEventLog({ abi, data: log.data, topics: log.topics, strict: true });
+  } catch {
+    return null;
+  }
+};
+
+/** Find the Paid event in a transaction's logs and say what kind of payment it is. */
+export function classifyPaidLogs(logs: readonly Log[], trustedVaults: Set<string>, sentBy: SentBy): Classified {
+  let fallback: Classified = { kind: "not-found" };
+  for (const log of logs) {
+    const trusted = trustedVaults.has(log.address.toLowerCase());
+    const v4 = decodes(PAID_V4, log);
+    if (v4) {
+      if (!trusted) {
+        fallback = { kind: "not-payme" };
+        continue;
+      }
+      if (!sentBy.agents.has(sentBy.from.toLowerCase())) return { kind: "not-agent" };
+      const a = v4.args as { ruleId: bigint; invoiceId: Hex; payee: Address; token: Address; amount: bigint; periodIndex: bigint; record: Hex };
+      return {
+        kind: "payment",
+        chain: { vault: getAddress(log.address), ruleId: Number(a.ruleId), invoiceId: a.invoiceId, payee: a.payee, token: a.token, amount: a.amount, periodIndex: a.periodIndex, record: a.record },
+      };
+    }
+    if (PAID_OLDER.some((abi) => decodes(abi, log))) fallback = trusted ? { kind: "before-records" } : fallback.kind === "not-found" ? { kind: "not-payme" } : fallback;
+  }
+  return fallback;
+}
+
+export type Matches = { vault: boolean; payee: boolean; token: boolean; amount: boolean; invoiceId: boolean };
+
+/** Does the record on Walrus describe the payment on chain? Field by field. */
+export function compareRecord(chain: PaidFacts, record: unknown): Matches {
+  const r = (record && typeof record === "object" ? record : {}) as Record<string, unknown>;
+  const sameAddress = (value: unknown, expected: string) => typeof value === "string" && value.toLowerCase() === expected.toLowerCase();
+  return {
+    vault: sameAddress(r.vault, chain.vault),
+    payee: sameAddress(r.payee, chain.payee),
+    token: sameAddress(r.token, chain.token),
+    amount: typeof r.amount === "string" && r.amount === chain.amount.toString(),
+    invoiceId: sameAddress(r.invoiceId, chain.invoiceId),
+  };
+}
+
+/** Every vault Payme created: each business's current and earlier vaults, and the deployment's own. */
+export function trustedVaults(): Set<string> {
+  const vaults = listBusinesses().flatMap((b) => [b.vault, ...(b.previousVaults ?? []).map((p) => p.vault)]);
+  const record = "deployments/arc-testnet.json";
+  if (existsSync(record)) {
+    const deployed = JSON.parse(readFileSync(record, "utf8")) as { vaults?: { address: string }[] };
+    vaults.push(...((deployed.vaults ?? []).map((v) => v.address) as Address[]));
+  }
+  return new Set(vaults.map((v) => v.toLowerCase()));
+}
+
+/** The addresses Payme's agent has paid from: this deployment's agent, and those its own test vaults were given. */
+export function trustedAgents(): Set<string> {
+  const agents = [process.env.CIRCLE_AGENT_ADDRESS ?? ""];
+  const record = "deployments/arc-testnet.json";
+  if (existsSync(record)) {
+    const deployed = JSON.parse(readFileSync(record, "utf8")) as { vaults?: { agent?: string }[] };
+    agents.push(...(deployed.vaults ?? []).map((v) => v.agent ?? ""));
+  }
+  return new Set(agents.filter(Boolean).map((a) => a.toLowerCase()));
+}
+
+async function fetchJson(url: string): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return null;
+    const value: unknown = await response.json();
+    return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null; // Walrus unreachable, the blob expired (testnet resets) or it isn't JSON
+  }
+}
+
+export type Verification =
+  | { kind: "not-found" | "not-payme" | "not-agent" | "before-records"; txHash: Hex }
+  | {
+      kind: "payment";
+      txHash: Hex;
+      chain: PaidFacts;
+      blobId: string;
+      recordUrl: string;
+      record: Record<string, unknown> | null; // null: the record couldn't be fetched
+      matches: Matches | null;
+      decision: Record<string, unknown> | null; // the decision record the payment record points to
+      decisionUrl: string | null;
+    };
+
+export async function verifyPayment(txHash: Hex): Promise<Verification> {
+  let logs: readonly Log[];
+  let from: Address;
+  try {
+    const receipt = await publicClient.getTransactionReceipt({ hash: txHash });
+    logs = receipt.status === "success" ? (receipt.logs as unknown as Log[]) : [];
+    from = receipt.from;
+  } catch (err) {
+    if (err instanceof TransactionReceiptNotFoundError) return { kind: "not-found", txHash };
+    throw err;
+  }
+  const found = classifyPaidLogs(logs, trustedVaults(), { from, agents: trustedAgents() });
+  if (found.kind !== "payment") return { kind: found.kind, txHash };
+
+  const blobId = blobIdFromBytes32(found.chain.record);
+  const recordUrl = blobUrl(blobId);
+  const record = await fetchJson(recordUrl);
+  const decisionId = typeof record?.decisionRecord === "string" && isBlobId(record.decisionRecord) ? record.decisionRecord : null;
+  const decisionUrl = decisionId ? blobUrl(decisionId) : null;
+  return {
+    kind: "payment",
+    txHash,
+    chain: found.chain,
+    blobId,
+    recordUrl,
+    record,
+    matches: record ? compareRecord(found.chain, record) : null,
+    decision: decisionUrl ? await fetchJson(decisionUrl) : null,
+    decisionUrl,
+  };
+}
+
+function isBlobId(value: string): boolean {
+  try {
+    bytes32FromBlobId(value);
+    return true;
+  } catch {
+    return false;
+  }
+}

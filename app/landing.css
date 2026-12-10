@@ -64,7 +64,7 @@
 .landing-section-heading .landing-eyebrow { margin-bottom:15px; }
 .landing-how { padding-bottom:75px; }
 .landing-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:42px; margin-top:44px; }
-.landing-step-top { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:18px; color:#4b73d4; margin-bottom:21px; }
+.landing-step-top { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:18px; color:#3d63c4; margin-bottom:21px; }
 .landing-step-top>span { color:#5e6f88; font-size:13px; font-variant-numeric:tabular-nums; }
 .landing-steps h3 { font-size:20px; font-weight:600; letter-spacing:-.03em; margin-bottom:11px; }
 .landing-steps article>p { color:#5e6f88; font-size:14px; line-height:1.8; max-width:320px; margin-bottom:0; }
@@ -110,7 +110,7 @@
 .landing-footer>a { color:var(--text); }
 .landing-footer p { font-size:11px; color:#5e6f88; margin:0; }
 .landing-footer>div { display:flex; align-items:center; gap:22px; }
-.landing-footer>div>a { display:inline-flex; align-items:center; gap:5px; color:#63748e; font-size:12px; }
+.landing-footer>div>a { display:inline-flex; align-items:center; gap:5px; color:#5f6b80; font-size:12px; }
 
 @media (max-width:1100px) {
   .landing-header { padding:20px 32px; } .landing-header nav { gap:18px; } .landing-header nav a { font-size:12px; }
@@ -163,7 +163,7 @@
   .landing-preview-caption { display:block; padding:16px; } .landing-preview-caption p { font-size:12px; }
   .landing-preview-caption>span { display:block; margin-top:9px; font-size:9px; text-align:left; }
   .landing-screen img { width:720px; max-width:none; }
-  .landing-screen-hint { display:block; margin:0; padding:10px 16px; font-size:10px; color:#66758d; border-top:1px solid var(--line); }
+  .landing-screen-hint { display:block; margin:0; padding:10px 16px; font-size:10px; color:#5f6b80; border-top:1px solid var(--line); }
   .landing-preview-footer { flex-direction:column; align-items:flex-start; gap:13px; padding:17px 16px; }
   .landing-preview-footer>span { font-size:10px; }
   .landing-controls>div>p:not(.landing-eyebrow) { font-size:14px; }

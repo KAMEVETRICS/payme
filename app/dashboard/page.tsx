@@ -3,7 +3,10 @@ import { redirect } from "next/navigation";
 import { erc20Abi, formatUnits } from "viem";
 import { TOKENS, TOKEN_SYMBOLS, explorer, publicClient, tokenSymbol } from "../../src/arc.ts";
 import { readVaultState } from "../../src/agent/vault.ts";
+import { decisionsFor } from "../../src/web/activity.ts";
 import { businessHistory } from "../../src/web/business-history.ts";
+import { resolutionsFor } from "../../src/web/resolutions.ts";
+import { stillOpen } from "../../src/web/vault-move.ts";
 import { ensureInboxKey, inboxAddressFor } from "../../src/web/inbox.ts";
 import { buildOverview } from "../../src/web/overview.ts";
 import { getSession } from "../../src/web/session.ts";
@@ -23,7 +26,10 @@ export default async function Dashboard() {
   const found = getBusiness(session.uid); if (!found) redirect("/onboarding");
   const business = ensureInboxKey(found);
   const appId = process.env.NEXT_PUBLIC_CIRCLE_APP_ID ?? "";
-  if (needsNewVault(business)) return <><div className="page-heading"><div><h1>Dashboard</h1><p>Move to your new multi-currency vault to continue.</p></div></div><Upgrade appId={appId} suppliers={business.suppliers.map((s) => s.name)} /></>;
+  if (needsNewVault(business)) {
+    const waiting = stillOpen(decisionsFor(business.vault), resolutionsFor(business.vault)).map((r) => `${r.invoice.supplierName} ${r.invoice.invoiceNumber}`);
+    return <><div className="page-heading"><div><h1>Dashboard</h1><p>Move to your new vault to continue.</p></div></div><Upgrade appId={appId} suppliers={business.suppliers.map((s) => s.name)} leftBehind={waiting} /></>;
+  }
   const [vault, wallet] = await Promise.all([readVaultState(business.vault), Promise.all(TOKEN_SYMBOLS.map((s) => publicClient.readContract({ address: TOKENS[s].address, abi: erc20Abi, functionName: "balanceOf", args: [business.ownerAddress] })))]);
   const { decisions, answers } = businessHistory(business);
   const overview = buildOverview(decisions, answers);

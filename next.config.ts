@@ -15,8 +15,17 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
-  // Circle's server SDKs use Node APIs and must not be bundled.
-  serverExternalPackages: ["@circle-fin/developer-controlled-wallets", "@circle-fin/user-controlled-wallets"],
+  // Circle's server SDKs use Node APIs and must not be bundled. Neither may Morse and the
+  // Mysten SDKs under it: @mysten/walrus loads its WASM from its own package folder.
+  serverExternalPackages: [
+    "@circle-fin/developer-controlled-wallets",
+    "@circle-fin/user-controlled-wallets",
+    "@arcadiasystems/morse-sdk",
+    "@mysten/sui",
+    "@mysten/walrus",
+    "@mysten/walrus-wasm",
+    "@mysten/seal",
+  ],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

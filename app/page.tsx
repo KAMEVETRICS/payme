@@ -4,7 +4,7 @@ import { LandingPreview } from "./landing-preview";
 import "./landing.css";
 
 export const metadata = {
-  title: "Payme | Your payables agent",
+  title: { absolute: "Payme | Your payables agent" },
   description: "Payme reads supplier invoices, checks your signed rules, and pays eligible bills in USDC or EURC on Arc. You decide the exceptions.",
 };
 
@@ -59,6 +59,6 @@ export default function Home() {
       </section>
       <section className="landing-close"><div><p className="landing-eyebrow">PUT YOUR RULES TO WORK</p><h2>Keep the business moving.<br />Let Payme handle the routine.</h2><p>Start your workspace and set the first supplier rule.</p></div><div><Link className="landing-button" href="/login">Get started with Payme <Icon name="arrow" size={18} /></Link><span>Currently on Arc testnet · use test tokens</span></div></section>
     </main>
-    <footer className="landing-footer"><Link href="/" aria-label="Payme home"><Brand /></Link><p>Your payables agent. Working inside your rules.</p><div><Link href="/demo">Explore demo</Link><a href="https://github.com/KAMEVETRICS/payme" target="_blank" rel="noreferrer">GitHub <Icon name="arrow" size={15} /></a><Link href="/login">Sign in</Link></div></footer>
+    <footer className="landing-footer"><Link href="/" aria-label="Payme home"><Brand /></Link><p>Your payables agent. Working inside your rules.</p><div><Link href="/demo">Explore demo</Link><a href="https://github.com/KAMEVETRICS/payme" target="_blank" rel="noreferrer">GitHub <Icon name="arrow" size={15} /></a><Link href="/login">Sign in</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div></footer>
   </div>;
 }

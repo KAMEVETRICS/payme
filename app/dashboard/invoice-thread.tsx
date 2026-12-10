@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import Link from "next/link";
 import { explorer } from "../../src/arc.ts";
 import { holdEndsAt, payableFromMs } from "../../src/agent/checks.ts";
 import type { Receipt } from "../../src/agent/process.ts";
@@ -50,6 +52,12 @@ function FollowUp({ state, receipt, appId }: { state: ItemState; receipt: Receip
           <div className="bubble agent note">
             Paid {amount}
             {state.by === "Payer" ? " when it came due" : ""}. <TxLink hash={state.payment.txHash}>See the payment</TxLink>
+            {state.payment.record && (
+              <>
+                {" · "}
+                <Link href={`/verify/${state.payment.txHash}`}>Verify it</Link>
+              </>
+            )}
           </div>
         </>
       );
@@ -63,6 +71,13 @@ function FollowUp({ state, receipt, appId }: { state: ItemState; receipt: Receip
             <RetryPayment receiptId={id} />
           </div>
         </>
+      );
+    case "left-behind":
+      return (
+        <div className="bubble agent note">
+          Not carried over: you moved to a new vault while this was still waiting, and Payme doesn&apos;t pay from the old one.
+          Send the invoice again and Payme will handle it from your new vault.
+        </div>
       );
     default:
       return null;
@@ -104,6 +119,28 @@ export function InvoiceThread({ decisions, answers, appId }: { decisions: Receip
                     </>
                   )}
                   {d.payment && d.payment.status !== "paid" && ` · not paid: ${paymentProblem(d.payment)}`}
+                  {d.payment?.status === "paid" && d.payment.record && (
+                    <>
+                      {" · "}
+                      <Link href={`/verify/${d.payment.txHash}`}>verify</Link>
+                    </>
+                  )}
+                  {d.walrus?.decision && (
+                    <>
+                      {" · "}
+                      <a href={d.walrus.decision.url} target="_blank" rel="noreferrer" title="The agent's decision, stored publicly on Walrus">
+                        decision on Walrus
+                      </a>
+                    </>
+                  )}
+                  {(d.walrus?.invoice || existsSync(d.file)) && (
+                    <>
+                      {" · "}
+                      <a href={`/api/invoices/original?receiptId=${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" title={d.walrus?.invoice ? "Decrypted from Walrus for you" : undefined}>
+                        open invoice
+                      </a>
+                    </>
+                  )}
                 </p>
                 {state.state === "open" && !state.escalated && <OpenActions receipt={d} checks={state.checks} appId={appId} />}
               </div>

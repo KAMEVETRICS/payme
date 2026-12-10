@@ -12,7 +12,7 @@ export function invoiceContext(receipts: Receipt[], answers: Map<string, Resolut
     return {
       supplier: r.invoice.supplierName, invoice: r.invoice.invoiceNumber, amount: r.invoice.total, currency: r.invoice.currency,
       originalReason: r.decision.reason,
-      currentReason: state.state === "open" && state.escalated ? state.escalated : state.state === "unpaid" ? paymentProblem(state.payment) : state.state === "rejected" ? "Rejected by the owner." : state.state === "paid" || (state.state === "done" && r.payment?.status === "paid") ? "Payment confirmed on chain." : state.state === "done" ? "No confirmed payment is recorded." : r.decision.reason,
+      currentReason: state.state === "left-behind" ? "Not carried over: the business moved to a new vault while this was waiting, and nothing pays from the old one. The owner needs to send it again." : state.state === "open" && state.escalated ? state.escalated : state.state === "unpaid" ? paymentProblem(state.payment) : state.state === "rejected" ? "Rejected by the owner." : state.state === "paid" || (state.state === "done" && r.payment?.status === "paid") ? "Payment confirmed on chain." : state.state === "done" ? "No confirmed payment is recorded." : r.decision.reason,
       failedChecks: state.state === "paid" || state.state === "done" ? [] : failed.filter((c) => !c.ok).map((c) => c.detail),
       holdUntil: state.state === "held" ? state.until : null,
     };

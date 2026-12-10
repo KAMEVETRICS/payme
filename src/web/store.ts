@@ -6,18 +6,20 @@ import type { Workspace } from "../agent/workspace.ts";
 
 export type Business = Workspace & {
   ownerId: string; // Circle user id
+  // As typed at sign-in. Circle doesn't tell the server which email a sign-in used, so this is
+  // a contact hint, not an identity: nothing is keyed on it or trusts it.
   ownerEmail: string;
   ownerWalletId: string;
   ownerAddress: Address;
   vaultTx: Hex;
   createdAt: string;
   inboxKey?: string; // private part of the business's invoice email address
-  vaultVersion?: number; // 3 pays USDC and EURC; absent means a v2 vault (USDC only), which must move
+  vaultVersion?: number; // 4 records every payment on Walrus; 3 pays USDC and EURC; absent means v2 (USDC only)
   previousVaults?: { vault: Address; suppliers: Workspace["suppliers"]; movedAt: string }[];
 };
 
-/** Vault v3 can pay USDC and EURC. Older (v2) vaults must move to a new one before Payer uses them. */
-export const CURRENT_VAULT_VERSION = 3;
+/** Vault v4 refuses payments without a Walrus record. Older vaults (v2, v3) must move to a new one before Payer uses them. */
+export const CURRENT_VAULT_VERSION = 4;
 export const needsNewVault = (b: Business) => (b.vaultVersion ?? 2) < CURRENT_VAULT_VERSION;
 
 const DIR = "data/businesses";

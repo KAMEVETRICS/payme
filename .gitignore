@@ -16,5 +16,6 @@ data/inbox/
 data/mail/
 data/chat/
 data/invoice-locks/
+data/walrus-writer.lock
 # Business data (decisions, answers): stays on the server, never in git
 receipts/

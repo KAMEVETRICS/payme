@@ -1,5 +1,6 @@
 // Plain-language text for the dashboard.
 import type { Payment } from "../agent/pay.ts";
+import { stillConfirming } from "../circle-states.ts";
 
 const REFUSALS: Record<string, string> = {
   PayeeNotYetActive: "the address is new, so it waits out the 24-hour delay before the first payment",
@@ -16,6 +17,9 @@ const REFUSALS: Record<string, string> = {
 /** Why a payment did not go out, in a phrase. */
 export function paymentProblem(payment: Payment): string | null {
   if (payment.status === "refused") return REFUSALS[payment.reason] ?? `the vault refused it (${payment.reason})`;
+  // No Circle transaction: it failed before sending. Every payment stores its record on Walrus first.
+  if (payment.status === "failed" && !payment.circleTxId && /\bWalrus\b/.test(payment.error)) return "its record could not be stored on Walrus, so it was not sent";
+  if (stillConfirming(payment)) return "Circle is still confirming it, and Payme will check again";
   if (payment.status === "failed") return `it could not be sent (${payment.error || payment.circleState})`;
   return null;
 }

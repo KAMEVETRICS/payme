@@ -13,4 +13,6 @@ const paths = {
 export function Icon({ name, size = 20, style }: { name: keyof typeof paths; size?: number; style?: CSSProperties }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>;
 }
-export function Brand() { return <span className="brand"><span className="brand-mark" aria-hidden="true">p<span /></span><span>Payme<span className="brand-dot">.</span></span></span>; }
+/** The Payme mark, drawn the same as app/icon.svg and public/brand/payme-mark.svg. */
+export function BrandMark() { return <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="21" fill="#2c65ff" /><path d="M22 18v32" stroke="#fff" strokeWidth="7" strokeLinecap="round" /><circle cx="33" cy="28.5" r="10.5" fill="none" stroke="#fff" strokeWidth="7" /><circle cx="49" cy="49" r="4.5" fill="#b9ceff" /></svg>; }
+export function Brand() { return <span className="brand"><BrandMark /><span>Payme<span className="brand-dot">.</span></span></span>; }

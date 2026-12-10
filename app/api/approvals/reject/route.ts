@@ -12,7 +12,7 @@ export const POST = route(async (req) => {
   const id = receiptIdOf(receipt);
   return withInvoiceAction(business.vault, id, async () => {
   requireOpenInvoice(itemState(receipt, resolutionsFor(business.vault).get(id)).state);
-  addResolution({ kind: "rejected", receiptId: id, vault: business.vault, at: new Date().toISOString(), by: session.email });
+  addResolution({ kind: "rejected", receiptId: id, vault: business.vault, at: new Date().toISOString(), by: session.uid });
   return { ok: true };
   });
 });

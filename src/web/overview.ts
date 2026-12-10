@@ -7,7 +7,7 @@ import { itemState, type Resolution } from "./resolutions.ts";
 
 export type PaymentRow = {
   id: string; supplier: string; invoice: string; amount: string; currency: string;
-  status: "paid" | "held" | "review" | "unpaid" | "rejected"; at: string; due: string | null; txHash?: string;
+  status: "paid" | "held" | "review" | "unpaid" | "rejected" | "left-behind"; at: string; due: string | null; txHash?: string;
 };
 export function buildOverview(receipts: Receipt[], history: Map<string, Resolution[]>, now = new Date()) {
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -16,7 +16,7 @@ export function buildOverview(receipts: Receipt[], history: Map<string, Resoluti
   });
   const totals = { USDC: 0n, EURC: 0n };
   const buckets: Record<TokenSymbol, bigint[]> = { USDC: months.map(() => 0n), EURC: months.map(() => 0n) };
-  const counts = { paid: 0, held: 0, review: 0, unpaid: 0, rejected: 0 };
+  const counts = { paid: 0, held: 0, review: 0, unpaid: 0, rejected: 0, "left-behind": 0 };
   const transactions = new Set<string>();
   const payments: PaymentRow[] = receipts.filter((r) => !r.dryRun).map((r) => {
     const id = receiptIdOf(r);

@@ -1,15 +1,15 @@
 {
   "network": "arc-testnet",
   "chainId": 5042002,
-  "deployedAt": "2026-10-17T19:13:14.000Z",
+  "deployedAt": "2026-12-09T23:55:33.000Z",
   "deployer": "0x15397F5e257f0371A06B9e3214c2e03AA1AE6012",
   "usdc": "0x3600000000000000000000000000000000000000",
   "eurc": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
-  "vaultVersion": 3,
+  "vaultVersion": 4,
   "factory": {
-    "address": "0x288cacfa0a3d200c3beff740b5e3e783ae4358c8",
-    "tx": "0xd809a5587fe837644fe0a771212a34304bb683bc64d7283d96e4f929cdf7a344",
-    "block": 67717265
+    "address": "0xd04314ccda75cb3038d6166ab33a92610ff24942",
+    "tx": "0x588ee356d666390e4c39cd90101333f054829f42a0a7d1a195d948395f832f06",
+    "block": 76505758
   },
   "vaults": [],
   "previousFactories": [
@@ -18,6 +18,12 @@
       "tx": "0x9602b2df1478d37e91793286ef6c5fff9100da82371e278b47751d7c977ff6b3",
       "block": 67464682,
       "vaultVersion": 2
+    },
+    {
+      "address": "0x288cacfa0a3d200c3beff740b5e3e783ae4358c8",
+      "tx": "0xd809a5587fe837644fe0a771212a34304bb683bc64d7283d96e4f929cdf7a344",
+      "block": 67717265,
+      "vaultVersion": 3
     }
   ]
 }

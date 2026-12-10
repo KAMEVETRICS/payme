@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Overview, PaymentRow } from "../../src/web/overview.ts";
 import { Icon } from "../ui";
-export const statusLabels = { paid: "Paid", held: "Scheduled", review: "Needs review", unpaid: "Not paid", rejected: "Rejected" };
+export const statusLabels = { paid: "Paid", held: "Scheduled", review: "Needs review", unpaid: "Not paid", rejected: "Rejected", "left-behind": "Not carried over" };
 export function ExportPayments({ payments }: { payments: PaymentRow[] }) {
   function download() {
     const cell = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? "'" : "") + value.replaceAll('"', '""')}"`;

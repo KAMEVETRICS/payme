@@ -14,7 +14,7 @@ const samples: PaymentRow[] = [
   { id: "sample-held", supplier: "Studio Paper", invoice: "DEMO-E19", amount: "6", currency: "EUR", status: "held", at: "2026-10-16T11:00:00Z", due: "2026-10-20" },
 ];
 const monthly = (amount: string) => ["May", "Jun", "Jul", "Aug", "Sep", "Oct"].map((label, i) => ({ month: `2026-${String(i + 5).padStart(2, "0")}`, label, amount: i === 5 ? amount : "0" }));
-const overview: Overview = { payments: samples, counts: { paid: 2, held: 1, review: 1, unpaid: 0, rejected: 0 }, totals: { USDC: "12.5", EURC: "8" }, monthly: { USDC: monthly("12.5"), EURC: monthly("8") } };
+const overview: Overview = { payments: samples, counts: { paid: 2, held: 1, review: 1, unpaid: 0, rejected: 0, "left-behind": 0 }, totals: { USDC: "12.5", EURC: "8" }, monthly: { USDC: monthly("12.5"), EURC: monthly("8") } };
 const tabs = [{ href: "/demo", label: "Dashboard", icon: "dashboard", key: "dashboard" }, { href: "/demo/chat", label: "Chat", icon: "chat", key: "chat" }, { href: "/demo/email", label: "Emails", icon: "mail", key: "email" }] as const;
 
 export function DemoWorkspace({ tab }: { tab: "dashboard" | "chat" | "email" }) {

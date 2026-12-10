@@ -13,7 +13,7 @@
 }
 @media (max-width:650px) {
   body { background:var(--bg); } .workspace { width:100%; margin:0; border:0; border-radius:0; min-height:100dvh; grid-template-columns:minmax(0,1fr); grid-template-rows:65px minmax(0,1fr); box-shadow:none; }
-  .workspace-header { padding:0 18px; border-radius:0; gap:15px; } .brand { font-size:21px; } .brand-mark { width:29px; height:29px; border-radius:10px; font-size:29px; } .workspace-business { display:none; }
+  .workspace-header { padding:0 18px; border-radius:0; gap:15px; } .brand { font-size:21px; } .brand-mark { width:29px; height:29px; } .workspace-business { display:none; }
   .header-actions { gap:13px; } .header-mail { min-height:34px; min-width:34px; padding:6px 8px; }
   .workspace-content { padding:23px 16px calc(94px + env(safe-area-inset-bottom)); }
   .workspace-nav { position:fixed; bottom:0; left:0; right:0; z-index:10; height:calc(70px + env(safe-area-inset-bottom)); padding:5px 16px calc(5px + env(safe-area-inset-bottom)); border-top:1px solid #e5ebf5; border-radius:0; flex-direction:row; justify-content:space-around; gap:12px; box-shadow:0 -3px 20px #334f7805; }

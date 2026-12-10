@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
   enforceChecks,
+  heldPayableFrom,
   holdEndsAt,
   invoiceIdFor,
   matchSupplier,
@@ -221,6 +222,15 @@ describe("waiting for a new address", () => {
   it("reads a hold's end from a due date or a time", () => {
     assert.equal(holdEndsAt("2026-11-05"), Date.parse("2026-11-05T00:00:00Z"));
     assert.equal(holdEndsAt(clearsAt), Date.parse(clearsAt));
+  });
+  it("a held invoice is payable once its hold ends, and never before three days ahead of its due date", () => {
+    assert.equal(heldPayableFrom("2026-11-01", "2026-11-20"), Date.parse("2026-11-17T00:00:00Z"));
+    assert.equal(heldPayableFrom("2026-11-18", "2026-11-20"), Date.parse("2026-11-18T00:00:00Z"));
+  });
+  it("a hold whose date can't be read never counts as over", () => {
+    // Math.max with NaN is NaN, and `now < NaN` is false: the scheduler used to pay at once.
+    assert.equal(heldPayableFrom("when it's due", "2026-11-20"), null);
+    assert.equal(heldPayableFrom("", null), null);
   });
 });
 

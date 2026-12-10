@@ -3,7 +3,7 @@
 // In production this runs as a cron job; locally, leave it running beside the app.
 import { loadWorkspace, type Workspace } from "../src/agent/workspace.ts";
 import { processInbox } from "../src/web/inbox.ts";
-import { watchAgentGas } from "../src/web/ops.ts";
+import { watchAgentGas, watchWalrusFunds } from "../src/web/ops.ts";
 import { runDueWork } from "../src/web/scheduler.ts";
 import { listBusinesses, needsNewVault } from "../src/web/store.ts";
 
@@ -21,6 +21,7 @@ async function tick() {
     // Invoices that arrived by email and were not processed yet, then everything waiting to be paid.
     for (const o of await processInbox()) console.log(`${started} ${o.business} · email from ${o.from} · ${o.outcome}`);
     for (const note of await watchAgentGas()) console.error(`${started} ${note}`);
+    for (const note of await watchWalrusFunds()) console.error(`${started} ${note}`);
     const outcomes = await runDueWork(workspaces);
     if (outcomes.length === 0) console.log(`${started} checked ${workspaces.length} business(es): nothing due`);
     for (const o of outcomes) console.log(`${started} ${o.business} · ${o.invoice} · ${o.outcome}`);

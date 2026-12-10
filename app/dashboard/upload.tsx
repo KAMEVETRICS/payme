@@ -16,11 +16,18 @@ export function Upload() {
     setMessage({ text: "Payme is reading the invoice…" });
     try {
       const response = await fetch("/api/invoices", { method: "POST", body: data });
-      const result = (await response.json()) as { error?: string; decision?: { action: string; reason: string } };
+      const result = (await response.json()) as { error?: string; decision?: { action: string; reason: string } | null; pending?: boolean };
       if (!response.ok) throw new Error(result.error ?? "Upload failed.");
-      setMessage({ text: `${result.decision!.action.toUpperCase()}: ${result.decision!.reason}` });
+      const decided = result.decision ? `${result.decision.action.toUpperCase()}: ${result.decision.reason}` : "";
+      const still = !result.pending
+        ? ""
+        : result.decision
+          ? ` Payme is still storing the records on Walrus${result.decision.action === "pay" ? " and paying" : ""}; the invoice shows up below when that's done.`
+          : "Payme is still working on this invoice; it shows up below when it's done.";
+      setMessage({ text: `${decided}${still}`.trim() });
       form.reset();
       router.refresh();
+      if (result.pending) setTimeout(() => router.refresh(), 45_000);
     } catch (err) {
       setMessage({ text: (err as Error).message, error: true });
     } finally {

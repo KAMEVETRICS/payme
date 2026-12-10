@@ -38,6 +38,8 @@ contract MockSmartAccount {
 
 contract PayerVaultTest is Test {
     uint256 constant USDC = 1e6;
+    /// Stands in for the Walrus blob ID of the payment record the agent stores first.
+    bytes32 constant RECORD = keccak256("record");
 
     MockUSDC usdc;
     MockUSDC eurc;
@@ -107,7 +109,7 @@ contract PayerVaultTest is Test {
 
     function _pay(uint256 ruleId, bytes32 invoice, address payee, uint256 amount) internal {
         vm.prank(agent);
-        vault.pay(ruleId, invoice, payee, amount);
+        vault.pay(ruleId, invoice, payee, amount, RECORD);
     }
 
     // ---- Factory ----
@@ -229,11 +231,29 @@ contract PayerVaultTest is Test {
         smartVault.addRule(t2, bad);
     }
 
+    // ---- Every payment carries its Walrus record ----
+
+    function test_RejectsPaymentWithoutRecord() public {
+        vm.prank(agent);
+        vm.expectRevert(PayerVault.MissingRecord.selector);
+        vault.pay(weekly, "INV-1", supplierA, 100 * USDC, bytes32(0));
+        assertEq(usdc.balanceOf(supplierA), 0);
+        assertFalse(vault.invoicePaid("INV-1"));
+    }
+
+    function test_PaidEventCarriesRecord() public {
+        bytes32 record = keccak256("walrus blob of INV-7's payment record");
+        vm.expectEmit(address(vault));
+        emit PayerVault.Paid(weekly, "INV-7", supplierA, address(usdc), 250 * USDC, 0, record);
+        vm.prank(agent);
+        vault.pay(weekly, "INV-7", supplierA, 250 * USDC, record);
+    }
+
     // ---- Payments that go through ----
 
     function test_PaysWithinWeeklyBudget() public {
         vm.expectEmit(address(vault));
-        emit PayerVault.Paid(weekly, "INV-1", supplierA, address(usdc), 1_500 * USDC, 0);
+        emit PayerVault.Paid(weekly, "INV-1", supplierA, address(usdc), 1_500 * USDC, 0, RECORD);
         _pay(weekly, "INV-1", supplierA, 1_500 * USDC);
         _pay(weekly, "INV-2", supplierA, 500 * USDC);
 
@@ -363,11 +383,11 @@ contract PayerVaultTest is Test {
     function test_OnlyAgentPays() public {
         vm.prank(owner);
         vm.expectRevert(PayerVault.NotAgent.selector);
-        vault.pay(weekly, "INV-1", supplierA, 100 * USDC);
+        vault.pay(weekly, "INV-1", supplierA, 100 * USDC, RECORD);
 
         vm.prank(stranger);
         vm.expectRevert(PayerVault.NotAgent.selector);
-        vault.pay(weekly, "INV-1", supplierA, 100 * USDC);
+        vault.pay(weekly, "INV-1", supplierA, 100 * USDC, RECORD);
     }
 
     function test_RemovedAgentCannotPay() public {
@@ -403,7 +423,7 @@ contract PayerVaultTest is Test {
     function test_PaysEurRuleInEurc() public {
         uint256 eur = _addSigned(_eurTerms(supplierA, 1_000 * USDC, 7 days, "weekly-A-eur"));
         vm.expectEmit(address(vault));
-        emit PayerVault.Paid(eur, "EUR-1", supplierA, address(eurc), 800 * USDC, 0);
+        emit PayerVault.Paid(eur, "EUR-1", supplierA, address(eurc), 800 * USDC, 0, RECORD);
         _pay(eur, "EUR-1", supplierA, 800 * USDC);
         assertEq(eurc.balanceOf(supplierA), 800 * USDC);
         assertEq(usdc.balanceOf(supplierA), 0);
@@ -460,7 +480,7 @@ contract PayerVaultTest is Test {
             [bound(a, 1, 3_000 * USDC), bound(b, 1, 3_000 * USDC), bound(c, 1, 3_000 * USDC)];
         for (uint256 i; i < 3; ++i) {
             vm.prank(agent);
-            try vault.pay(weekly, bytes32(i + 1), supplierA, amounts[i]) {} catch {}
+            try vault.pay(weekly, bytes32(i + 1), supplierA, amounts[i], RECORD) {} catch {}
         }
         assertLe(usdc.balanceOf(supplierA), 2_000 * USDC);
         assertEq(vault.spentOf(address(usdc)), usdc.balanceOf(supplierA));

@@ -2,9 +2,10 @@
 // vault, rule and payment; if it runs dry, vaults cannot be created and invoices cannot
 // be paid. The scheduler calls this each run.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { formatEther, type Address } from "viem";
+import { formatEther, formatUnits, type Address } from "viem";
 import { publicClient, requireEnv } from "../arc.ts";
 import { ARC_TESTNET, circleClient } from "../circle.ts";
+import { walrusBalances, walrusConfigured } from "../walrus.ts";
 
 export const LOW_GAS = 2n * 10n ** 18n;
 const STATE = "data/ops.json";
@@ -12,7 +13,7 @@ const HOUR = 60 * 60 * 1000;
 const FAUCET_EVERY = 12 * HOUR;
 const ALERT_EVERY = 6 * HOUR;
 
-type OpsState = { faucetAt?: string; alertAt?: string };
+type OpsState = { faucetAt?: string; alertAt?: string; walrusAlertAt?: string };
 const load = (): OpsState => (existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as OpsState) : {});
 const save = (s: OpsState) => {
   mkdirSync("data", { recursive: true });
@@ -71,6 +72,49 @@ export async function watchAgentGas(): Promise<string[]> {
     }
   } catch (err) {
     notes.push(`could not check the agent wallet's gas: ${err instanceof Error ? err.message : err}`);
+  }
+  return notes;
+}
+
+// Every payment needs its record stored on Walrus first, so a Walrus key without SUI (gas)
+// or WAL (storage) stops payments. Both have 9 decimals.
+const LOW_SUI = 200_000_000n; // 0.2 SUI
+const LOW_WAL = 100_000_000n; // 0.1 WAL
+
+export function walrusFundsProblem({ sui, wal }: { sui: bigint; wal: bigint }): string | null {
+  const low = [
+    ...(sui < LOW_SUI ? [`${formatUnits(sui, 9)} SUI for gas (below 0.2)`] : []),
+    ...(wal < LOW_WAL ? [`${formatUnits(wal, 9)} WAL for storage (below 0.1)`] : []),
+  ];
+  return low.length ? `the Walrus key has only ${low.join(" and ")}` : null;
+}
+
+/** Check the Walrus key's SUI and WAL; alert at most every 6 hours when low. Never throws. */
+export async function watchWalrusFunds(): Promise<string[]> {
+  if (!walrusConfigured()) return [];
+  const notes: string[] = [];
+  try {
+    const { address, sui, wal } = await walrusBalances();
+    const problem = walrusFundsProblem({ sui, wal });
+    if (!problem) return notes;
+    notes.push(problem);
+    const state = load();
+    if (since(state.walrusAlertAt) > ALERT_EVERY) {
+      const sent = await alertOps(
+        "Payme: Walrus key is low on SUI or WAL",
+        `Payme's Walrus key ${address} has ${problem.replace("the Walrus key has only ", "")}. Every payment stores its record on Walrus first, so payments stop when this runs out.\n\nTop it up on Sui testnet: SUI from https://faucet.sui.io, WAL by swapping SUI at https://stake-wal.wal.app.`,
+      ).catch((err) => {
+        notes.push(`could not send the alert: ${err instanceof Error ? err.message : err}`);
+        return false;
+      });
+      if (sent) {
+        state.walrusAlertAt = new Date().toISOString();
+        save(state);
+        notes.push("alert emailed");
+      }
+    }
+  } catch (err) {
+    notes.push(`could not check the Walrus key: ${err instanceof Error ? err.message : err}`);
   }
   return notes;
 }

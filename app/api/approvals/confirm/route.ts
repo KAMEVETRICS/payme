@@ -4,7 +4,9 @@ import type { Address, Hex } from "viem";
 import { requireEnv } from "../../../../src/arc.ts";
 import { circleClient } from "../../../../src/circle.ts";
 import { parseAmount } from "../../../../src/agent/checks.ts";
-import { payInvoice, type Payment } from "../../../../src/agent/pay.ts";
+import { recordContext } from "../../../../src/agent/records.ts";
+import { payInvoice, paymentOrFailure } from "../../../../src/agent/pay.ts";
+import { storeMissingDecision } from "../../../../src/agent/walrus-intake.ts";
 import { addRuleWithCircle, verifyRuleSignature } from "../../../../src/rules.ts";
 import { findDecision } from "../../../../src/web/activity.ts";
 import { waitForSignature } from "../../../../src/web/circle-user.ts";
@@ -42,24 +44,23 @@ export const POST = route(async (req) => {
 
   // The rule is on chain now; record the approval even if this first payment attempt fails,
   // so the owner can retry without signing again.
-  let payment: Payment;
-  try {
-    payment = await payInvoice({
+  const payment = await paymentOrFailure(() =>
+    payInvoice({
       vault: business.vault,
       ruleId: Number(ruleId),
       invoiceId,
       payee: receipt.invoice.payToAddress as Address,
       amount: parseAmount(receipt.invoice.total)!,
-    });
-  } catch (err) {
-    payment = { status: "failed", circleTxId: "", circleState: "ERROR", error: err instanceof Error ? err.message : String(err) };
-  }
+      record: recordContext(receipt, receiptId, "owner-approval"),
+      storeDecision: () => storeMissingDecision(receipt, receiptId),
+    }),
+  );
   addResolution({
     kind: "approved",
     receiptId,
     vault: business.vault,
     at: new Date().toISOString(),
-    by: session.email,
+    by: session.uid, // the Circle user, which Circle verified; the email is only what was typed
     ruleId: Number(ruleId),
     payment,
   });

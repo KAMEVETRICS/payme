@@ -3,6 +3,7 @@
 import { explorer } from "../src/arc.ts";
 import { DECISIONS_LOG, processInvoice } from "../src/agent/process.ts";
 import { loadWorkspace } from "../src/agent/workspace.ts";
+import { paymentProblem } from "../src/web/words.ts";
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string) => {
@@ -27,5 +28,5 @@ if (decision.modelError) console.log(`  The model was unavailable, so the coded 
 if (dryRun && decision.action === "pay") console.log("  Dry run: not paid.");
 if (payment?.status === "paid") console.log(`  Paid: ${explorer}/tx/${payment.txHash}`);
 if (payment?.status === "refused") console.log(`  The contract refused it: ${payment.reason}`);
-if (payment?.status === "failed") console.log(`  Circle could not send it: ${payment.circleState} ${payment.error}`);
+if (payment?.status === "failed") console.log(`  Not paid: ${paymentProblem(payment)}.`);
 console.log(`  Receipt appended to ${DECISIONS_LOG}`);

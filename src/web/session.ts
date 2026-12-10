@@ -8,6 +8,7 @@ import { requireEnv } from "../arc.ts";
 const COOKIE = "payer_session";
 const MAX_AGE = 7 * 24 * 60 * 60; // seconds
 
+/** uid: the Circle user, verified with Circle at sign-in. email: as typed at sign-in, unverified (see sign-in-emails.ts). */
 export type Session = { uid: string; email: string; exp: number };
 
 const sign = (payload: string) => createHmac("sha256", requireEnv("SESSION_SECRET")).update(payload).digest("base64url");

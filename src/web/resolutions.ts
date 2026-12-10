@@ -19,7 +19,9 @@ export type Resolution =
   // The scheduler paid (or tried to pay) a held or approved invoice.
   | (Base & { kind: "scheduled"; ruleId: number; payment: Payment })
   // A held invoice no longer passed its checks when it came due, so it needs the owner.
-  | (Base & { kind: "escalated"; reason: string; checks: Check[] });
+  | (Base & { kind: "escalated"; reason: string; checks: Check[] })
+  // The business moved to a new vault while this was still waiting (see business-history.ts).
+  | (Base & { kind: "left-behind" });
 
 export function addResolution(r: Resolution) {
   mkdirSync("receipts", { recursive: true });
@@ -52,7 +54,8 @@ export type ItemState =
   | { state: "open"; checks: Check[]; escalated?: string } // waiting for the owner
   | { state: "rejected" }
   | { state: "paid"; payment: Paid; by: string; approvedByOwner: boolean }
-  | { state: "unpaid"; ruleId: number; payment: Payment; approvedByOwner: boolean }; // payment not out yet; retried
+  | { state: "unpaid"; ruleId: number; payment: Payment; approvedByOwner: boolean } // payment not out yet; retried
+  | { state: "left-behind" }; // the business moved to a new vault while this waited; nothing pays from the old one
 
 export function itemState(receipt: Receipt, history: Resolution[] = []): ItemState {
   let state: ItemState;
@@ -70,9 +73,14 @@ export function itemState(receipt: Receipt, history: Resolution[] = []): ItemSta
 
   let approvedByOwner = false;
   for (const e of history) {
+    // Money that went out stays out: an attempt logged after the payment (a retry that raced
+    // it, or one the vault refused as already paid) doesn't undo it.
+    if (state.state === "paid") break;
     if (e.kind === "rejected") state = { state: "rejected" };
     else if (e.kind === "escalated") state = { state: "open", checks: e.checks, escalated: e.reason };
-    else {
+    else if (e.kind === "left-behind") {
+      if (state.state === "held" || state.state === "open" || state.state === "unpaid") state = { state: "left-behind" };
+    } else {
       if (e.kind === "approved") approvedByOwner = true;
       state =
         e.payment.status === "paid"
