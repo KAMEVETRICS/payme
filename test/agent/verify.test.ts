@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex } from "viem";
 import { USDC } from "../../src/arc.ts";
-import { classifyPaidLogs, compareRecord, type PaidFacts } from "../../src/web/verify.ts";
+import { classifyPaidLogs, compareRecord, deployedVaults, pastedTx, type PaidFacts } from "../../src/web/verify.ts";
 
 const vault: Address = getAddress("0x00000000000000000000000000000000000000aa");
 const stranger: Address = getAddress("0x00000000000000000000000000000000000000cc");
@@ -80,5 +80,38 @@ describe("compareRecord: does the Walrus record describe this payment?", () => {
     assert.deepEqual(compareRecord(chain, null), none);
     assert.deepEqual(compareRecord(chain, "not json"), none);
     assert.deepEqual(compareRecord(chain, { ...matching, amount: 2_000_000 }).amount, false);
+  });
+});
+
+describe("pastedTx: the hash typed into /verify's form", () => {
+  it("takes the first when the query repeats tx (?tx=a&tx=b), instead of crashing the page", () => {
+    assert.equal(pastedTx(["  0xaa ", "0xbb"]), "0xaa");
+  });
+
+  it("trims a single value, and has nothing for an empty or missing one", () => {
+    assert.equal(pastedTx(" 0xaa\n"), "0xaa");
+    assert.equal(pastedTx("   "), "");
+    assert.equal(pastedTx(undefined), "");
+    assert.equal(pastedTx([]), "");
+  });
+});
+
+describe("deployedVaults: the vaults a deployment record vouches for", () => {
+  // A redeploy lists only the vault it just created. Earlier ones move to previousVaults, and
+  // their payments are still Payme's.
+  it("includes the vaults earlier deployments created, with their agents", () => {
+    const record = {
+      vaults: [{ address: "0x00000000000000000000000000000000000000a4", agent: "0x00000000000000000000000000000000000000e4" }],
+      previousVaults: [{ address: "0x00000000000000000000000000000000000000a3", agent: "0x00000000000000000000000000000000000000e3" }],
+    };
+    assert.deepEqual(
+      deployedVaults(record).map((v) => v.address),
+      ["0x00000000000000000000000000000000000000a4", "0x00000000000000000000000000000000000000a3"],
+    );
+    assert.deepEqual(deployedVaults(record).map((v) => v.agent), ["0x00000000000000000000000000000000000000e4", "0x00000000000000000000000000000000000000e3"]);
+  });
+
+  it("copes with a record that has neither list", () => {
+    assert.deepEqual(deployedVaults({}), []);
   });
 });

@@ -142,6 +142,19 @@ describe("payInvoice: a payment tried again doesn't pay for its record again", (
     assert.equal(sameFailure(withRecord, { ...withRecord, circleTxId: "circle-4" }), true);
     assert.equal(sameFailure(noRecord, { ...noRecord, error: "Walrus didn't finish within 60 s" }), true);
   });
+
+  // A retry that reused the record and reached Circle, which is still confirming it. Unsaved,
+  // the next run would see only the earlier, finished failure and send another transaction
+  // instead of asking Circle how this one ended.
+  it("the scheduler keeps a retry Circle is still confirming under a new transaction", () => {
+    const finished: Payment = { status: "failed", circleTxId: "circle-3", circleState: "FAILED", error: "INSUFFICIENT_NATIVE_TOKEN", record: stored, recordKey: "k" };
+    const confirming: Payment = { status: "failed", circleTxId: "circle-4", circleState: "SENT", error: "", record: stored, recordKey: "k" };
+    assert.equal(sameFailure(finished, confirming), false);
+    assert.equal(sameFailure(confirming, { ...confirming, circleState: "QUEUED" }), true, "the same transaction still confirming is unchanged");
+    // A stuck transaction was sent again and the new one failed: without saving it, the stuck
+    // one stays the last attempt and every run sends again.
+    assert.equal(sameFailure(confirming, { ...finished, circleTxId: "circle-6" }), false);
+  });
 });
 
 describe("payInvoice: a payment points at its decision even if intake couldn't store it", () => {
@@ -199,6 +212,30 @@ describe("payInvoice: a payment Circle is still confirming when the attempt stop
     assert.ok(sameFailure(previous, payment), "the scheduler doesn't log it again");
   });
 
+  it("notes when Circle started confirming it", async () => {
+    const before = Date.now();
+    const payment = await pendingAttempt();
+    const since = payment.status === "failed" ? Date.parse(payment.pendingSince ?? "") : NaN;
+    assert.ok(since >= before && since <= Date.now());
+  });
+
+  // Circle can leave a transaction unfinished for good (STUCK), or lose it (UNKNOWN). The
+  // vault pays each invoice once, so checking it again and sending it again can't pay twice.
+  it("not finished after 15 minutes: checked against the vault again and sent again, with the same record", async () => {
+    const previous: Payment = { ...(await pendingAttempt()), pendingSince: new Date(Date.now() - 16 * 60_000).toISOString() } as Payment;
+    const t = deps({ circleTx: async (id) => (t.calls.push("circleTx"), { id, state: "STUCK" }) });
+    const payment = await payInvoice({ ...args, previous }, t.deps);
+    assert.deepEqual(t.calls, ["circleTx", "simulate", "ruleToken", "execute"], "no new record is bought");
+    assert.equal(payment.status, "paid");
+  });
+
+  it("saved before Payme noted when it started: treated as past the wait", async () => {
+    const { pendingSince: _, ...previous } = (await pendingAttempt()) as Extract<Payment, { status: "failed" }>;
+    const t = deps({ circleTx: async (id) => (t.calls.push("circleTx"), { id, state: "UNKNOWN" }) });
+    await payInvoice({ ...args, previous }, t.deps);
+    assert.deepEqual(t.calls, ["circleTx", "simulate", "ruleToken", "execute"]);
+  });
+
   it("failed after all: tried again with the same record", async () => {
     const previous = await pendingAttempt();
     const t = deps({ circleTx: async (id) => (t.calls.push("circleTx"), { id, state: "FAILED", errorReason: "EXECUTION_REVERTED" }) });
@@ -253,5 +290,20 @@ describe("paymentOrFailure: a payment that couldn't be attempted is kept as an u
   it("turns a thrown error (e.g. Walrus down) into a failed attempt that will be retried", async () => {
     const payment = await paymentOrFailure(async () => { throw new Error("Walrus didn't finish within 60 s"); });
     assert.deepEqual(payment, { status: "failed", circleTxId: "", circleState: "ERROR", error: "Walrus didn't finish within 60 s" });
+  });
+
+  // The owner's Retry while Circle is still confirming the last attempt, and asking Circle
+  // fails (the network). Forgetting that transaction would have the next run send another,
+  // and forgetting the record would buy a new one on Walrus.
+  it("keeps the last attempt's Circle transaction and record when a retry throws", async () => {
+    const previous: Payment = { status: "failed", circleTxId: "circle-5", circleState: "SENT", error: "", record: stored, recordKey: "k" };
+    const payment = await paymentOrFailure(async () => { throw new Error("fetch failed"); }, previous);
+    assert.deepEqual(payment, { ...previous, error: "fetch failed" });
+  });
+
+  it("a last attempt that was refused leaves nothing to keep", async () => {
+    const previous: Payment = { status: "refused", reason: "OverBudget", reasonArgs: [] };
+    const payment = await paymentOrFailure(async () => { throw new Error("fetch failed"); }, previous);
+    assert.deepEqual(payment, { status: "failed", circleTxId: "", circleState: "ERROR", error: "fetch failed" });
   });
 });

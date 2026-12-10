@@ -48,7 +48,7 @@ export function Upgrade({ appId, suppliers, leftBehind }: { appId: string; suppl
         once the new vault is ready, add it there.
         {suppliers.length > 0 && ` After the move, approve your suppliers again (${suppliers.join(", ")}): rules don't carry over.`}
         {leftBehind.length > 0 &&
-          ` Invoices still waiting here don't move with you (${leftBehind.join(", ")}): once your suppliers are approved on the new vault, send them again.`}
+          ` Invoices still waiting here don't move with you (${leftBehind.join(", ")}). When you move, Payme checks the old vault and marks any it already paid as paid. Send the rest again once your suppliers are approved on the new vault.`}
       </p>
       <button type="button" disabled={busy} onClick={move}>{busy ? "Working…" : "Move to a new vault"}</button>
       {message && <p className={message.error ? "error" : "muted"} style={{ marginTop: 8, marginBottom: 0 }}>{message.text}</p>}

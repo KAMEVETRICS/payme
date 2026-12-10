@@ -33,7 +33,7 @@ import {
 import { blobUrl } from "./walrus-ids.ts";
 import { writeOnce } from "./walrus-once.ts";
 import { queued } from "./walrus-queue.ts";
-import { retryTransient } from "./walrus-retry.ts";
+import { retryTransient, withChargeMarked } from "./walrus-retry.ts";
 
 export const WALRUS_NETWORK = "testnet" as const;
 // Blobs are written through Walrus's upload relay, not straight to the storage nodes. Checked
@@ -112,19 +112,22 @@ function toRef(entry: AddEntryFromBytesResult): StoredRef {
 export function storePublic(name: string, doc: object, key?: string): Promise<StoredRef> {
   const bytes = new TextEncoder().encode(JSON.stringify(doc, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2));
   const write = () =>
-    retryTransient(async () => {
-      const { config, adapter, walrus } = morseClients();
-      const entry = await addEntryFromBytes(adapter, config, {
-        walrus,
-        ...publication(),
-        collectionName: RECORDS,
-        name: entryName(name),
-        bytes,
-        contentType: "application/json",
-        upload: upload(),
-      });
-      return toRef(entry);
-    });
+    retryTransient(() =>
+      withChargeMarked(async (onProgress) => {
+        const { config, adapter, walrus } = morseClients();
+        const entry = await addEntryFromBytes(adapter, config, {
+          walrus,
+          ...publication(),
+          collectionName: RECORDS,
+          name: entryName(name),
+          bytes,
+          contentType: "application/json",
+          upload: upload(),
+          onProgress,
+        });
+        return toRef(entry);
+      }),
+    );
   return queued(() => (key ? writeOnce(key, write) : write()));
 }
 
@@ -132,23 +135,26 @@ export function storePublic(name: string, doc: object, key?: string): Promise<St
 export function storeEncrypted(name: string, bytes: Uint8Array, contentType: string): Promise<StoredRef & { sealId: string }> {
   return queued(
     () =>
-      retryTransient(async () => {
-        const { config, adapter, walrus, seal } = morseClients();
-        const pub = publication();
-        const sealId = buildPublisherSealId(pub.publicationId, new Uint8Array(randomBytes(16)));
-        const entry = await addEncryptedEntryFromBytes(adapter, config, {
-          walrus,
-          seal,
-          ...pub,
-          collectionName: INVOICES,
-          name: entryName(name),
-          plaintext: bytes,
-          contentType,
-          sealId,
-          upload: upload(),
-        });
-        return { ...toRef(entry), sealId: Buffer.from(sealId).toString("hex") };
-      }),
+      retryTransient(() =>
+        withChargeMarked(async (onProgress) => {
+          const { config, adapter, walrus, seal } = morseClients();
+          const pub = publication();
+          const sealId = buildPublisherSealId(pub.publicationId, new Uint8Array(randomBytes(16)));
+          const entry = await addEncryptedEntryFromBytes(adapter, config, {
+            walrus,
+            seal,
+            ...pub,
+            collectionName: INVOICES,
+            name: entryName(name),
+            plaintext: bytes,
+            contentType,
+            sealId,
+            upload: upload(),
+            onProgress,
+          });
+          return { ...toRef(entry), sealId: Buffer.from(sealId).toString("hex") };
+        }),
+      ),
     120_000, // encryption adds a round to the Seal key servers
   );
 }

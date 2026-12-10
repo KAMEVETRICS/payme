@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { formatUnits, type Hex } from "viem";
 import { explorer, tokenSymbol } from "../../../src/arc.ts";
 import { walruscanUrl } from "../../../src/walrus-ids.ts";
-import { verifyPayment, type Matches, type Verification } from "../../../src/web/verify.ts";
+import { pastedTx, verifyPayment, type Matches, type Verification } from "../../../src/web/verify.ts";
 import { shareCard } from "../../share-card";
 import { Brand } from "../../ui";
 import { FileCheck } from "../file-check";
@@ -32,10 +32,10 @@ export default async function VerifyPage({
   searchParams,
 }: {
   params: Promise<{ tx?: string[] }>;
-  searchParams: Promise<{ tx?: string }>;
+  searchParams: Promise<{ tx?: string | string[] }>;
 }) {
   const [{ tx: path = [] }, query] = await Promise.all([params, searchParams]);
-  const pasted = query.tx?.trim();
+  const pasted = pastedTx(query.tx);
   if (pasted) redirect(`/verify/${encodeURIComponent(pasted)}`);
   const tx = path[0];
 

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import { isTransient, retryTransient } from "../../src/walrus-retry.ts";
+import { isTransient, retryTransient, withChargeMarked } from "../../src/walrus-retry.ts";
 
 // How Morse reports a network failure: its own error, with the real one underneath.
 const wrapped = (message: string, cause: unknown) => Object.assign(new Error(message), { cause });
@@ -68,5 +68,31 @@ describe("retryTransient", () => {
       /Seal call failed: fetch failed/,
     );
     assert.equal(attempts, 3);
+  });
+});
+
+describe("withChargeMarked: a write is never repeated once Walrus may have charged for it", () => {
+  // Morse reports "uploading" just before it registers the blob, which is when Walrus charges.
+  it("a network failure after the upload started is not tried again", async () => {
+    let tries = 0;
+    const write = () =>
+      withChargeMarked(async (onProgress) => {
+        tries++;
+        onProgress({ phase: "uploading" });
+        throw wrapped("Walrus call failed: fetch failed", new Error("fetch failed"));
+      });
+    await assert.rejects(retryTransient(write, [1, 1], noSleep), /fetch failed/);
+    assert.equal(tries, 1);
+  });
+
+  it("a network failure before it (the Seal key servers, say) is still tried again", async () => {
+    let tries = 0;
+    const write = () =>
+      withChargeMarked(async () => {
+        if (++tries < 2) throw dnsMiss();
+        return "stored";
+      });
+    assert.equal(await retryTransient(write, [1, 1], noSleep), "stored");
+    assert.equal(tries, 2);
   });
 });

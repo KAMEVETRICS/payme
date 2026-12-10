@@ -4,7 +4,7 @@ import { encodeFunctionData, formatUnits, parseAbi, type Address, type Hex } fro
 import { EURC, USDC, tokenSymbol } from "../arc.ts";
 import type { Receipt } from "../agent/process.ts";
 import { receiptIdOf } from "./activity.ts";
-import { itemState, type Resolution } from "./resolutions.ts";
+import { SCHEDULER, itemState, type Resolution } from "./resolutions.ts";
 import { CURRENT_VAULT_VERSION, type Business } from "./store.ts";
 
 /** Vault versions a business can move from. */
@@ -52,6 +52,13 @@ export type MoveDeps = {
   challenge: (call: WithdrawCall) => Promise<string | null>;
   createVault: (owner: Address, capUsdc: string) => Promise<{ vault: Address; tx: Hex }>;
   save: (business: Business) => void;
+  /** The old vault's invoices still waiting for something (see stillOpen). */
+  waiting: () => Receipt[];
+  /** Whether the old vault has paid this invoice: its invoicePaid, the same in every version. */
+  invoicePaid: (vault: Address, invoiceId: Hex) => Promise<boolean>;
+  /** The transaction in which the old vault paid an invoice, searching back to `sinceMs`; null if not found. */
+  findPaid: (vault: Address, version: OldVaultVersion, invoiceId: Hex, sinceMs: number) => Promise<{ txHash: Hex; ruleId: number } | null>;
+  record: (resolution: Resolution) => void;
 };
 
 export type MoveStep =
@@ -63,7 +70,8 @@ export type MoveStep =
  * is to send it back to the owner, one challenge per token, and nothing else changes: a
  * closed Circle window or a failed request leaves the business on its old vault, free to
  * start again, with no money left behind in a vault Payme no longer shows. Once the old vault
- * is empty, the new vault is created with the old cap and the business moves to it.
+ * is empty, its payments are settled (see below), then the new vault is created with the old
+ * cap and the business moves to it.
  */
 export async function moveVaultStep(business: Business, deps: MoveDeps): Promise<MoveStep> {
   const version = (business.vaultVersion ?? 2) as OldVaultVersion;
@@ -79,6 +87,32 @@ export async function moveVaultStep(business: Business, deps: MoveDeps): Promise
       withdrawals.push({ challengeId, amount: formatUnits(call.amount, 6), token: tokenSymbol(call.token) });
     }
     return { step: "withdraw", withdrawals };
+  }
+
+  // The old vault is empty, so nothing more can be paid from it, and what it says it paid is
+  // final. An invoice still waiting here would be left behind, and the owner told to send it
+  // again. But its payment may have gone out without Payme seeing it confirmed (Circle
+  // finished after the attempt stopped waiting, or the process stopped), and the new vault has
+  // never seen the invoice: sending it again would pay it twice. So each one the old vault
+  // paid is recorded as paid; if that payment can't be found, the move stops.
+  for (const r of deps.waiting()) {
+    if (!r.invoiceId || !(await deps.invoicePaid(old, r.invoiceId))) continue;
+    const found = await deps.findPaid(old, version, r.invoiceId, Date.parse(r.at));
+    if (!found) {
+      throw new Error(
+        `Your old vault already paid ${r.invoice.supplierName} ${r.invoice.invoiceNumber}, but Payme couldn't find that payment to record it. ` +
+          "The move has stopped so the invoice doesn't show as unpaid and get paid twice. Please contact support.",
+      );
+    }
+    deps.record({
+      kind: "scheduled",
+      receiptId: receiptIdOf(r),
+      vault: old,
+      at: new Date().toISOString(),
+      by: SCHEDULER,
+      ruleId: found.ruleId,
+      payment: { status: "paid", txHash: found.txHash, circleTxId: "" },
+    });
   }
 
   const { vault, tx } = await deps.createVault(business.ownerAddress, formatUnits(cap, 6));

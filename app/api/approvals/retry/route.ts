@@ -30,6 +30,7 @@ export const POST = route(async (req) => {
       previous: state.payment,
       storeDecision: () => storeMissingDecision(receipt, id),
     }),
+    state.payment,
   );
   addResolution({ kind: "retried", receiptId: id, vault: business.vault, at: new Date().toISOString(), by: session.uid, ruleId: state.ruleId, payment });
   return { payment };

@@ -65,7 +65,8 @@ export async function readVaultState(vault: Address): Promise<VaultState> {
 export const isInvoicePaid = (vault: Address, invoiceId: Hex) =>
   read(vault, "invoicePaid", [invoiceId]) as Promise<boolean>;
 
-const PAID = parseAbiItem(
+/** PayerVault v4's Paid event: the one copy, for searching payments and for /verify. */
+export const PAID_EVENT = parseAbiItem(
   "event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex, bytes32 record)",
 );
 
@@ -74,7 +75,7 @@ export type PaidLogReader = {
   getBlockNumber: () => Promise<bigint>;
   getLogs: (query: {
     address: Address;
-    event: typeof PAID;
+    event: typeof PAID_EVENT;
     args: { invoiceId: Hex };
     fromBlock: bigint;
     toBlock: bigint;
@@ -88,6 +89,27 @@ const LOG_WINDOW = 10_000n;
 const MIN_SECONDS_PER_BLOCK = 0.4;
 const MAX_WINDOWS = 200; // about 11 days
 
+/** Search back from the newest block, a window at a time, to `sinceMs`; the first thing `inWindow` finds. */
+async function searchBack<T>(
+  getBlockNumber: () => Promise<bigint>,
+  inWindow: (fromBlock: bigint, toBlock: bigint) => Promise<T | null>,
+  sinceMs: number,
+  nowMs: number,
+): Promise<T | null> {
+  const latest = await getBlockNumber();
+  const back = BigInt(Math.ceil(Math.max(0, nowMs - sinceMs) / 1000 / MIN_SECONDS_PER_BLOCK));
+  const oldest = latest > back ? latest - back : 0n;
+  let to = latest;
+  for (let i = 0; i < MAX_WINDOWS && to >= oldest; i++) {
+    const from = to - LOG_WINDOW + 1n > oldest ? to - LOG_WINDOW + 1n : oldest;
+    const found = await inWindow(from, to);
+    if (found) return found;
+    if (from === 0n) break;
+    to = from - 1n;
+  }
+  return null;
+}
+
 /**
  * The transaction in which a vault paid an invoice, searching back from the newest block to
  * the earliest the payment could be (`sinceMs`). Null if it isn't in that range.
@@ -99,19 +121,57 @@ export async function findPaidLog(
   sinceMs: number,
   nowMs = Date.now(),
 ): Promise<{ txHash: Hex; record: Hex } | null> {
-  const latest = await reader.getBlockNumber();
-  const back = BigInt(Math.ceil(Math.max(0, nowMs - sinceMs) / 1000 / MIN_SECONDS_PER_BLOCK));
-  const oldest = latest > back ? latest - back : 0n;
-  let to = latest;
-  for (let i = 0; i < MAX_WINDOWS && to >= oldest; i++) {
-    const from = to - LOG_WINDOW + 1n > oldest ? to - LOG_WINDOW + 1n : oldest;
-    const logs = await reader.getLogs({ address: vault, event: PAID, args: { invoiceId }, fromBlock: from, toBlock: to });
-    const log = logs.find((l) => l.transactionHash && l.args.record);
-    if (log) return { txHash: log.transactionHash!, record: log.args.record! };
-    if (from === 0n) break;
-    to = from - 1n;
-  }
-  return null;
+  return searchBack(
+    reader.getBlockNumber,
+    async (fromBlock, toBlock) => {
+      const logs = await reader.getLogs({ address: vault, event: PAID_EVENT, args: { invoiceId }, fromBlock, toBlock });
+      const log = logs.find((l) => l.transactionHash && l.args.record);
+      return log ? { txHash: log.transactionHash!, record: log.args.record! } : null;
+    },
+    sinceMs,
+    nowMs,
+  );
+}
+
+/** Vaults before v4 emitted Paid without a record (v2 also without the token). */
+export const PAID_BEFORE_V4 = {
+  2: parseAbiItem("event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, uint256 amount, uint256 periodIndex)"),
+  3: parseAbiItem(
+    "event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex)",
+  ),
+} as const;
+
+/** The two chain reads findOldPaidLog needs (publicClient has both). */
+export type OldPaidLogReader = {
+  getBlockNumber: () => Promise<bigint>;
+  getLogs: (query: {
+    address: Address;
+    event: (typeof PAID_BEFORE_V4)[2 | 3];
+    args: { invoiceId: Hex };
+    fromBlock: bigint;
+    toBlock: bigint;
+  }) => Promise<readonly { transactionHash: Hex | null; args: { ruleId?: bigint } }[]>;
+};
+
+/** findPaidLog for a v2 or v3 vault: the transaction and the rule it paid under. */
+export async function findOldPaidLog(
+  reader: OldPaidLogReader,
+  vault: Address,
+  version: 2 | 3,
+  invoiceId: Hex,
+  sinceMs: number,
+  nowMs = Date.now(),
+): Promise<{ txHash: Hex; ruleId: number } | null> {
+  return searchBack(
+    reader.getBlockNumber,
+    async (fromBlock, toBlock) => {
+      const logs = await reader.getLogs({ address: vault, event: PAID_BEFORE_V4[version], args: { invoiceId }, fromBlock, toBlock });
+      const log = logs.find((l) => l.transactionHash && l.args.ruleId !== undefined);
+      return log ? { txHash: log.transactionHash!, ruleId: Number(log.args.ruleId) } : null;
+    },
+    sinceMs,
+    nowMs,
+  );
 }
 
 export const payeeActiveAt = (vault: Address, payee: Address) =>

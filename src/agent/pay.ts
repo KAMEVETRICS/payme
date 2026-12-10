@@ -20,9 +20,19 @@ import { paymentRecord, type RecordContext } from "./records.ts";
 export type RecordOnChain = Pick<StoredRef, "blobId" | "url">;
 
 export type Payment =
-  | { status: "paid"; txHash: Hex; circleTxId: string; record: StoredRef | RecordOnChain }
+  // Vaults before v4 paid without a Walrus record, so their payments have none.
+  | { status: "paid"; txHash: Hex; circleTxId: string; record?: StoredRef | RecordOnChain }
   | { status: "refused"; reason: string; reasonArgs: unknown }
-  | { status: "failed"; circleTxId: string; circleState: string; error: string; record?: StoredRef; recordKey?: string };
+  | {
+      status: "failed";
+      circleTxId: string;
+      circleState: string;
+      error: string;
+      record?: StoredRef;
+      recordKey?: string;
+      /** When Circle accepted a transaction it hadn't finished when the attempt stopped waiting. */
+      pendingSince?: string;
+    };
 
 export type PayArgs = { vault: Address; ruleId: number; invoiceId: Hex; payee: Address; amount: bigint };
 
@@ -50,7 +60,8 @@ export type PayDeps = {
 // Any non-zero value: the checks that can refuse a payment don't depend on which record it carries.
 const PLACEHOLDER_RECORD: Hex = `0x${"0".repeat(63)}1`;
 
-const payArgs = (a: PayArgs, record: Hex) => [BigInt(a.ruleId), a.invoiceId, a.payee, a.amount, record] as const;
+/** The vault's pay() arguments, in order; every caller builds them here so none falls behind the contract. */
+export const payArgs = (a: PayArgs, record: Hex) => [BigInt(a.ruleId), a.invoiceId, a.payee, a.amount, record] as const;
 
 const chainDeps: PayDeps = {
   async simulate(a) {
@@ -84,6 +95,9 @@ const chainDeps: PayDeps = {
     findPaidLog(publicClient as unknown as Parameters<typeof findPaidLog>[0], vault, invoiceId, Date.now() - 3 * 86_400_000),
 };
 
+/** How long a payment waits on a Circle transaction that hasn't finished before it is sent again. */
+export const GIVE_UP_CONFIRMING_AFTER_MS = 15 * 60_000;
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** What a payment record says about the payment itself; records with equal keys are interchangeable. */
@@ -102,8 +116,14 @@ export async function payInvoice(args: PayRequest, deps: PayDeps = chainDeps): P
   if (last?.status === "failed" && last.record && stillConfirming(last)) {
     const tx = await deps.circleTx(last.circleTxId);
     if (tx.state === "COMPLETE" && tx.txHash) return { status: "paid", txHash: tx.txHash, circleTxId: tx.id, record: last.record };
-    if (!isFinalCircleState(tx.state)) return { ...last, circleState: tx.state }; // still going: nothing new is sent
-    // It failed after all: try again below, with the same record.
+    // Still going: nothing new is sent, unless Circle has had it too long. It can leave a
+    // transaction unfinished for good (STUCK) or lose it (UNKNOWN), and waiting on it forever
+    // would leave the invoice unpaid with nobody told. The vault pays each invoice once, so
+    // checking and sending again below can't pay twice. An attempt saved without a start time
+    // predates this wait, so it has waited long enough.
+    const since = last.pendingSince ? Date.parse(last.pendingSince) : Number.NEGATIVE_INFINITY;
+    if (!isFinalCircleState(tx.state) && Date.now() - since < GIVE_UP_CONFIRMING_AFTER_MS) return { ...last, circleState: tx.state };
+    // It failed, or Circle has had it too long: try again below, with the same record.
   }
 
   const refusal = await deps.simulate(args);
@@ -149,7 +169,9 @@ export async function payInvoice(args: PayRequest, deps: PayDeps = chainDeps): P
     result = await deps.execute(vault, callData);
   } catch (err) {
     // Not a failure yet: the next attempt asks Circle how it ended.
-    if (err instanceof CirclePending) return { status: "failed", circleTxId: err.id, circleState: err.state, error: "", record, recordKey };
+    if (err instanceof CirclePending) {
+      return { status: "failed", circleTxId: err.id, circleState: err.state, error: "", record, recordKey, pendingSince: new Date().toISOString() };
+    }
     return { status: "failed", circleTxId: "", circleState: "ERROR", error: message(err), record, recordKey };
   }
   if (result.state === "COMPLETE" && result.txHash) return { status: "paid", txHash: result.txHash, circleTxId: result.id, record };
@@ -166,21 +188,29 @@ export async function payInvoice(args: PayRequest, deps: PayDeps = chainDeps): P
 /**
  * Whether a retry failed the same way as the attempt before it (the scheduler saves and logs
  * only changes). A failure that carries a different record is a change: saving it lets the
- * next attempt reuse that record.
+ * next attempt reuse that record. So is a change of Circle transaction while one is still
+ * confirming: saving it lets the next attempt ask Circle about the right one instead of
+ * sending another.
  */
-export const sameFailure = (a: Payment, b: Payment) =>
-  a.status !== "paid" &&
-  b.status === a.status &&
-  (a.status === "refused" ? a.reason === (b as typeof a).reason : a.record?.blobId === (b as typeof a).record?.blobId);
+export const sameFailure = (a: Payment, b: Payment) => {
+  if (a.status === "paid" || b.status !== a.status) return false;
+  if (a.status === "refused") return a.reason === (b as typeof a).reason;
+  const next = b as typeof a;
+  if ((stillConfirming(a) || stillConfirming(next)) && next.circleTxId !== a.circleTxId) return false;
+  return a.record?.blobId === next.record?.blobId;
+};
 
 /**
  * Run a payment attempt; if it couldn't be attempted at all (the check, the Walrus upload or
- * the request to Circle threw), keep it as a failed attempt so the scheduler retries it.
+ * the request to Circle threw), keep it as a failed attempt so the scheduler retries it. Nothing
+ * was sent, so a failed `previous` attempt still stands: its Circle transaction (which may still
+ * be confirming) and its record are kept for the next attempt.
  */
-export async function paymentOrFailure(attempt: () => Promise<Payment>): Promise<Payment> {
+export async function paymentOrFailure(attempt: () => Promise<Payment>, previous?: Payment | null): Promise<Payment> {
   try {
     return await attempt();
   } catch (err) {
+    if (previous?.status === "failed") return { ...previous, error: message(err) };
     return { status: "failed", circleTxId: "", circleState: "ERROR", error: message(err) };
   }
 }

@@ -4,18 +4,19 @@
 // only payments Payme's agent sent: a vault's owner can make any address its agent, which
 // could then pay with a record it wrote itself.
 import { existsSync, readFileSync } from "node:fs";
-import { decodeEventLog, getAddress, parseAbi, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
+import { decodeEventLog, getAddress, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
 import { publicClient } from "../arc.ts";
+import { PAID_BEFORE_V4, PAID_EVENT } from "../agent/vault.ts";
 import { blobIdFromBytes32, blobUrl, bytes32FromBlobId } from "../walrus-ids.ts";
 import { listBusinesses } from "./store.ts";
 
-const PAID_V4 = parseAbi([
-  "event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex, bytes32 record)",
-]);
-const PAID_OLDER = [
-  parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, address token, uint256 amount, uint256 periodIndex)"]),
-  parseAbi(["event Paid(uint256 indexed ruleId, bytes32 indexed invoiceId, address indexed payee, uint256 amount, uint256 periodIndex)"]),
-];
+const PAID_V4 = [PAID_EVENT] as const;
+const PAID_OLDER = [[PAID_BEFORE_V4[3]], [PAID_BEFORE_V4[2]]] as const;
+
+/** The hash typed into /verify's form. A repeated key (?tx=a&tx=b) arrives as an array: take the first. */
+export function pastedTx(tx: string | string[] | undefined): string {
+  return (Array.isArray(tx) ? (tx[0] ?? "") : (tx ?? "")).trim();
+}
 
 /** What the chain says happened. */
 export type PaidFacts = {
@@ -81,25 +82,28 @@ export function compareRecord(chain: PaidFacts, record: unknown): Matches {
   };
 }
 
-/** Every vault Payme created: each business's current and earlier vaults, and the deployment's own. */
-export function trustedVaults(): Set<string> {
-  const vaults = listBusinesses().flatMap((b) => [b.vault, ...(b.previousVaults ?? []).map((p) => p.vault)]);
+type DeployedVault = { address: string; agent?: string };
+
+/** The vaults a deployment record vouches for: its current ones and those earlier deployments created. */
+export function deployedVaults(record: { vaults?: DeployedVault[]; previousVaults?: DeployedVault[] }): DeployedVault[] {
+  return [...(record.vaults ?? []), ...(record.previousVaults ?? [])];
+}
+
+function deploymentVaults(): DeployedVault[] {
   const record = "deployments/arc-testnet.json";
-  if (existsSync(record)) {
-    const deployed = JSON.parse(readFileSync(record, "utf8")) as { vaults?: { address: string }[] };
-    vaults.push(...((deployed.vaults ?? []).map((v) => v.address) as Address[]));
-  }
+  return existsSync(record) ? deployedVaults(JSON.parse(readFileSync(record, "utf8"))) : [];
+}
+
+/** Every vault Payme created: each business's current and earlier vaults, and the deployments' own. */
+export function trustedVaults(): Set<string> {
+  const vaults: string[] = listBusinesses().flatMap((b) => [b.vault, ...(b.previousVaults ?? []).map((p) => p.vault)]);
+  vaults.push(...deploymentVaults().map((v) => v.address));
   return new Set(vaults.map((v) => v.toLowerCase()));
 }
 
 /** The addresses Payme's agent has paid from: this deployment's agent, and those its own test vaults were given. */
 export function trustedAgents(): Set<string> {
-  const agents = [process.env.CIRCLE_AGENT_ADDRESS ?? ""];
-  const record = "deployments/arc-testnet.json";
-  if (existsSync(record)) {
-    const deployed = JSON.parse(readFileSync(record, "utf8")) as { vaults?: { agent?: string }[] };
-    agents.push(...(deployed.vaults ?? []).map((v) => v.agent ?? ""));
-  }
+  const agents = [process.env.CIRCLE_AGENT_ADDRESS ?? "", ...deploymentVaults().map((v) => v.agent ?? "")];
   return new Set(agents.filter(Boolean).map((a) => a.toLowerCase()));
 }
 

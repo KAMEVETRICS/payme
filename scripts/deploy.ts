@@ -110,6 +110,11 @@ const record = {
     },
   ],
   previousFactories,
+  // The vaults earlier deployments created: their payments are still Payme's, and /verify
+  // vouches for them only while they are listed here.
+  previousVaults: [...(before?.vaults ?? []), ...(before?.previousVaults ?? [])].filter(
+    (v, i, all) => all.findIndex((w) => w.address.toLowerCase() === v.address.toLowerCase()) === i,
+  ),
 };
 writeFileSync(RECORD, JSON.stringify(record, null, 2) + "\n");
 

@@ -3,15 +3,19 @@
 // first: while it holds anything, this returns one Circle challenge per token for the owner to
 // confirm, and the business stays where it is. Called again once the old vault is empty, it has
 // Payme's agent create the new vault, owned by the same wallet, with the old vault's USDC cap.
-// Rules do not carry over: the owner signs each supplier again.
+// Rules do not carry over: the owner signs each supplier again. Before it moves, any invoice
+// the old vault paid without Payme seeing it confirmed is recorded as paid (see vault-move.ts).
 import { randomUUID } from "node:crypto";
 import { erc20Abi, type Address } from "viem";
 import { EURC, USDC, publicClient } from "../../../../src/arc.ts";
+import { findOldPaidLog, isInvoicePaid, type OldPaidLogReader } from "../../../../src/agent/vault.ts";
+import { decisionsFor } from "../../../../src/web/activity.ts";
 import { userWallets } from "../../../../src/web/circle-user.ts";
 import { HttpError, limit, requireBusiness, route } from "../../../../src/web/http.ts";
 import { createVaultFor } from "../../../../src/web/platform.ts";
+import { addResolution, resolutionsFor } from "../../../../src/web/resolutions.ts";
 import { needsNewVault, saveBusiness } from "../../../../src/web/store.ts";
-import { moveVaultStep, oldVaultAbi } from "../../../../src/web/vault-move.ts";
+import { moveVaultStep, oldVaultAbi, stillOpen } from "../../../../src/web/vault-move.ts";
 
 export const POST = route(async (req) => {
   const { userToken } = (await req.json()) as { userToken?: string };
@@ -45,5 +49,10 @@ export const POST = route(async (req) => {
     },
     createVault: createVaultFor,
     save: saveBusiness,
+    waiting: () => stillOpen(decisionsFor(business.vault), resolutionsFor(business.vault)),
+    invoicePaid: isInvoicePaid,
+    findPaid: (vault, version, invoiceId, sinceMs) =>
+      findOldPaidLog(publicClient as unknown as OldPaidLogReader, vault, version, invoiceId, sinceMs),
+    record: addResolution,
   });
 });
