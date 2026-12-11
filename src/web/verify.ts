@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { decodeEventLog, getAddress, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
 import { publicClient } from "../arc.ts";
 import { PAID_BEFORE_V4, PAID_EVENT } from "../agent/vault.ts";
+import { publicReason, withoutNames } from "../agent/records.ts";
 import { blobIdFromBytes32, blobUrl, bytes32FromBlobId } from "../walrus-ids.ts";
 import { listBusinesses } from "./store.ts";
 
@@ -171,4 +172,33 @@ function isBlobId(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+export type ShownDecision = { heading: string; reason: string | null; action: string | null; checks: { ok: boolean; detail: string }[] };
+
+/**
+ * What /verify shows of a decision record. Records written before December 10, 2026 named the
+ * supplier and the invoice number, and published the model's own reason; the page shows
+ * neither, so it never repeats who the business buys from.
+ */
+export function shownDecision(record: unknown): ShownDecision | null {
+  if (!record || typeof record !== "object") return null;
+  const r = record as Record<string, unknown>;
+  const invoice = (r.invoice ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+  const names = { supplier: [str(r.supplier), str(invoice.supplierName)], invoiceNumber: str(invoice.invoiceNumber) };
+  const total = str(invoice.total);
+  const due = str(invoice.dueDate);
+  const heading = `Invoice${total ? ` for ${total}${str(invoice.currency) ? ` ${invoice.currency}` : ""}` : ""}${due ? `, due ${due}` : ""}`;
+  const decided = (r.decision ?? null) as { action?: unknown; reason?: unknown; holdUntil?: unknown } | null;
+  const action = decided && (decided.action === "pay" || decided.action === "hold" || decided.action === "ask") ? decided.action : null;
+  const reason = !action
+    ? null
+    : r.schema === "payme.decision/1"
+      ? publicReason({ action, holdUntil: str(decided?.holdUntil) })
+      : str(decided?.reason);
+  const checks = Array.isArray(r.checks)
+    ? (r.checks as { ok?: unknown; detail?: unknown }[]).map((c) => ({ ok: c.ok === true, detail: withoutNames(String(c.detail ?? ""), names) }))
+    : [];
+  return { heading, reason, action, checks };
 }

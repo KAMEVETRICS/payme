@@ -97,12 +97,16 @@ describe("decisionRecord: the public record of what the agent decided", () => {
     assert.deepEqual(record.source, { kind: "upload" });
   });
 
-  it("publishes the invoice's headline fields, not its line items or text aimed at the agent", () => {
+  it("publishes the invoice's dates and amount, not who sent it, its number, line items or text aimed at the agent", () => {
     const record = decisionRecord(facts, refs) as { invoice: Record<string, unknown> } & Record<string, unknown>;
-    assert.equal(record.schema, "payme.decision/1");
+    assert.equal(record.schema, "payme.decision/2");
     assert.equal(record.receiptId, facts.id);
     assert.equal(record.invoice.total, "45.00");
-    assert.equal(record.invoice.invoiceNumber, "INV-1042");
+    assert.equal(record.invoice.dueDate, "2026-12-15");
+    assert.ok(!("supplierName" in record.invoice));
+    assert.ok(!("invoiceNumber" in record.invoice));
+    assert.ok(!("supplier" in record));
+    assert.doesNotMatch(JSON.stringify(record), /Atlas|INV-1042/i);
     assert.ok(!("lineItems" in record.invoice));
     assert.ok(!("textAddressedToAutomation" in record.invoice));
     assert.ok(!("file" in record));
@@ -172,13 +176,48 @@ describe("decisionRecord: nothing the invoice itself said is published", () => {
     assert.ok(!("modelError" in record.decision));
   });
 
-  it("a pay or hold decision keeps the agent's reason, which the verify page shows", () => {
-    const reason = "Atlas Packaging's invoice INV-1042 for 45.00 USD is due in 2 days, so I'm paying it now.";
+  const clean = { ...invoice, textAddressedToAutomation: null, otherConcerns: null };
+
+  it("a pay decision's public reason is written by Payme, not the model, whose words can repeat the invoice", () => {
+    const reason = "SECRET-reason: Atlas Packaging's INV-1042 for boxes fits the agreed terms, paying now.";
     const record = decisionRecord(
-      { ...facts, invoice: { ...invoice, textAddressedToAutomation: null, otherConcerns: null }, checks: [], decision: { action: "pay", reason, holdUntil: null, by: "model", model: "m" } },
+      { ...facts, invoice: clean, checks: [], decision: { action: "pay", reason, holdUntil: null, by: "model", model: "m" } },
       refs,
     ) as { decision: Record<string, unknown> };
-    assert.deepEqual(record.decision, { action: "pay", reason, holdUntil: null, by: "model", model: "m" });
+    assert.deepEqual(record.decision, { action: "pay", reason: "Every check passed, so Payme pays it now.", holdUntil: null, by: "model", model: "m" });
+  });
+
+  it("a hold decision's public reason says until when, in Payme's words", () => {
+    const reason = "SECRET-reason: boxes and tape, not due until the 30th.";
+    const record = decisionRecord(
+      { ...facts, invoice: clean, checks: [], decision: { action: "hold", reason, holdUntil: "2026-12-30", by: "model", model: "m" } },
+      refs,
+    ) as { decision: Record<string, unknown> };
+    assert.equal(record.decision.reason, "Every check passed. Payme holds it until 2026-12-30 and pays it then.");
+  });
+
+  it("no check line names the supplier or the invoice number, whichever checks fail", () => {
+    const other = "0x00000000000000000000000000000000000000cc" as const;
+    const runs = [
+      // Paid at another address, already paid, and no rule on the vault.
+      runChecks({ invoice: { ...clean, payToAddress: other }, supplier: { ...supplier, ruleId: 9 }, matchedBy: "name", amount: 45_000_000n, rule: undefined, vault, alreadyPaid: true, payeeActiveAt: null }),
+      // No supplier on file.
+      runChecks({ invoice: clean, supplier: undefined, matchedBy: undefined, amount: 45_000_000n, rule, vault, alreadyPaid: false, payeeActiveAt: null }),
+      // Everything passes.
+      runChecks({ invoice: clean, supplier, matchedBy: "address", amount: 45_000_000n, rule, vault, alreadyPaid: false, payeeActiveAt: NOW - 86400n }),
+    ];
+    for (const checks of runs) {
+      assert.match(JSON.stringify(checks), /Atlas Packaging|INV-1042/, "the owner's own checks still name them");
+      const record = decisionRecord({ ...facts, invoice: clean, checks, decision: ask }, refs) as { checks: { id: string; detail: string }[] };
+      assert.doesNotMatch(JSON.stringify(record), /Atlas|INV-1042/i);
+      assert.equal(record.checks.length, checks.length);
+    }
+    const lines = (checks: ReturnType<typeof runChecks>) =>
+      (decisionRecord({ ...facts, invoice: clean, checks, decision: ask }, refs) as { checks: { id: string; detail: string }[] }).checks;
+    const [blocked, unknown] = runs.map(lines);
+    assert.equal(unknown.find((c) => c.id === "supplier")!.detail, "No supplier on file matches this invoice's name or address.");
+    assert.equal(blocked.find((c) => c.id === "notPaid")!.detail, "This invoice has already been paid.");
+    assert.equal(blocked.find((c) => c.id === "rule")!.detail, "Rule 9 for the supplier is not on the vault.");
   });
 });
 

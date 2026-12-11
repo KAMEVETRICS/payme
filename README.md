@@ -44,10 +44,10 @@ Typed chat uses the existing OpenRouter configuration and saves conversations pe
 | | Public? | Contents |
 |---|---|---|
 | **Invoice file** | Encrypted with Seal | The PDF or image as received. Only Payme's server, holding the publication's publisher capability, can decrypt it, and it does so only for the signed-in owner. |
-| **Decision record** | Public JSON | When and how the invoice arrived, what the agent read (supplier, invoice number, dates, currency, total, payout address), each check and its result, the decision and reason, the invoice's SHA-256 and the encrypted file's Walrus ID. |
-| **Payment record** | Public JSON | Chain, vault, rule, invoice ID, supplier, token and amount, who authorised the payment, and the IDs of the decision record and the invoice. Its blob ID is the `record` the vault requires. |
+| **Decision record** | Public JSON | When and how the invoice arrived, the invoice's dates, currency, total and payout address, each check and its result, the decision with a reason in Payme's own words, the invoice's SHA-256 and the encrypted file's Walrus ID. |
+| **Payment record** | Public JSON | Chain, vault, rule, invoice ID, the supplier's wallet, token and amount, who authorised the payment, and the IDs of the decision record and the invoice. Its blob ID is the `record` the vault requires. |
 
-Records never contain the business's name, any email address, or file paths. Where a failed check would quote the invoice's own words (bank details, text aimed at the agent), the public record says what was found and the words stay in the encrypted file.
+Records never contain the business's name, the supplier's name, the invoice number, any email address, or file paths, so they don't reveal who the business buys from. The model's own sentence about an invoice is shown only to the owner, since it can repeat the items or the agreed terms; the public reason is Payme's fixed wording. Where a failed check would quote the invoice's own words (bank details, text aimed at the agent), the public record says what was found and the words stay in the encrypted file. Anyone holding the invoice can still check it against the record's SHA-256.
 
 Payme writes through the [Morse SDK](https://www.npmjs.com/package/@arcadiasystems/morse-sdk) for Walrus and Seal: one publication with two collections, `invoices` (encrypted) and `records` (public). The details that keep this dependable:
 

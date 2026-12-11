@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { formatUnits, type Hex } from "viem";
 import { explorer, tokenSymbol } from "../../../src/arc.ts";
 import { walruscanUrl } from "../../../src/walrus-ids.ts";
-import { pastedTx, verifyPayment, type Matches, type Verification } from "../../../src/web/verify.ts";
+import { pastedTx, shownDecision, verifyPayment, type Matches, type Verification } from "../../../src/web/verify.ts";
 import { shareCard } from "../../share-card";
 import { Brand } from "../../ui";
 import { FileCheck } from "../file-check";
@@ -84,9 +84,8 @@ async function Result({ txHash }: { txHash: Hex }) {
   const symbol = tokenSymbol(chain.token) ?? "tokens";
   const amount = `${formatUnits(chain.amount, 6)} ${symbol}`;
   const allMatch = matches && Object.values(matches).every(Boolean);
-  const invoice = (decision?.invoice ?? {}) as Record<string, unknown>;
-  const checks = Array.isArray(decision?.checks) ? (decision.checks as { ok: boolean; detail: string }[]) : [];
-  const decided = (decision?.decision ?? null) as { action?: string; reason?: string } | null;
+  const shown = shownDecision(decision);
+  const checks = shown?.checks ?? [];
 
   return (
     <section className="verify-result">
@@ -110,16 +109,13 @@ async function Result({ txHash }: { txHash: Hex }) {
       {record && (
         <div className="card">
           <span className="eyebrow">WHY IT WAS PAID</span>
-          <h3>
-            {String(invoice.supplierName ?? "Supplier")} · invoice {String(invoice.invoiceNumber ?? "?")}
-            {invoice.total ? ` · ${String(invoice.total)} ${String(invoice.currency ?? "")}` : ""}
-          </h3>
+          {shown && <h3>{shown.heading}</h3>}
           <p>
             <strong>Authorised by:</strong> {AUTHORISED[String(record.authorisedBy)] ?? String(record.authorisedBy ?? "unknown")}.
           </p>
-          {decided?.reason && (
+          {shown?.reason && (
             <p>
-              <strong>The agent&apos;s decision ({decided.action}):</strong> {decided.reason}
+              <strong>The agent&apos;s decision ({shown.action}):</strong> {shown.reason}
             </p>
           )}
           {checks.length > 0 && (

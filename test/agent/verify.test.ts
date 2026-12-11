@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Address, type Hex } from "viem";
 import { USDC } from "../../src/arc.ts";
-import { classifyPaidLogs, compareRecord, deployedVaults, pastedTx, type PaidFacts } from "../../src/web/verify.ts";
+import { classifyPaidLogs, compareRecord, deployedVaults, pastedTx, shownDecision, type PaidFacts } from "../../src/web/verify.ts";
 
 const vault: Address = getAddress("0x00000000000000000000000000000000000000aa");
 const stranger: Address = getAddress("0x00000000000000000000000000000000000000cc");
@@ -114,4 +114,36 @@ describe("deployedVaults: the vaults a deployment record vouches for", () => {
   it("copes with a record that has neither list", () => {
     assert.deepEqual(deployedVaults({}), []);
   });
+});
+
+describe("shownDecision: what /verify shows of a decision record", () => {
+  // A record written before supplier names and invoice numbers were kept private.
+  const old = {
+    schema: "payme.decision/1",
+    invoice: { supplierName: "Adebayo Fabrics Ltd", invoiceNumber: "INV-1001", dueDate: "2026-12-12", currency: "USD", total: "1.20" },
+    supplier: "Adebayo Fabrics",
+    checks: [
+      { id: "supplier", ok: true, detail: "Matched Adebayo Fabrics by address." },
+      { id: "notPaid", ok: true, detail: "Not paid before." },
+    ],
+    decision: { action: "pay", reason: "Paying Adebayo Fabrics Ltd 1.20 USDC for invoice INV-1001 under the agreed weekly fabric terms.", holdUntil: null },
+  };
+
+  it("shows no supplier name or invoice number, even from an older record", () => {
+    const shown = shownDecision(old)!;
+    assert.doesNotMatch(JSON.stringify(shown), /Adebayo|INV-1001|fabric/i);
+    assert.equal(shown.heading, "Invoice for 1.20 USD, due 2026-12-12");
+    assert.equal(shown.reason, "Every check passed, so Payme pays it now.");
+    assert.deepEqual(shown.checks, [
+      { ok: true, detail: "Matched the supplier by address." },
+      { ok: true, detail: "Not paid before." },
+    ]);
+  });
+
+  it("shows a current record's reason as written", () => {
+    const current = { ...old, schema: "payme.decision/2", decision: { action: "hold", reason: "Every check passed. Payme holds it until 2026-12-30 and pays it then.", holdUntil: "2026-12-30" } };
+    assert.equal(shownDecision(current)!.reason, current.decision.reason);
+  });
+
+  it("has nothing to show without a record", () => assert.equal(shownDecision(null), null));
 });

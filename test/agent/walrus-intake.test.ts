@@ -75,7 +75,7 @@ describe("storeMissingDecision: the decision record a payment points at, if inta
     const t = deps();
     assert.equal(await storeMissingDecision(lost, "r-1", t.deps), DECISION_ID);
     const record = t.published[0] as Record<string, unknown>;
-    assert.equal(record.schema, "payme.decision/1");
+    assert.equal(record.schema, "payme.decision/2");
     assert.equal(record.receiptId, "r-1");
     assert.equal(record.invoiceSha256, sha);
     assert.equal(record.missingInvoiceCopy, true);
