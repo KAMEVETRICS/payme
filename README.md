@@ -121,7 +121,7 @@ Each business has an address of the form `<business-name>-<key>@<INBOUND_DOMAIN>
 3. Deploy the Worker from `workers/email/`: set `WEBHOOK_URL` in `wrangler.toml` to that public address, then `npx wrangler deploy`, and set its secrets: `WEBHOOK_SECRET` (the same value as `INBOUND_WEBHOOK_SECRET`) and `FALLBACK_ADDRESS` (a verified Email Routing destination that receives mail if Payme is unreachable).
 4. In Cloudflare **Email Routing**, add the subdomain, and set its **catch-all** rule to **Send to a Worker** → `payer-email`.
 
-The Worker passes each raw email to Payme, which keeps the invoice attachments (PDFs, or scans and text files when there is no PDF), ignores spam and duplicates, and queues them for the agent, up to 20 emailed invoices a day per business. Postmark is supported as an alternative (`/api/inbound/postmark`, see `.env.example`).
+The Worker passes each raw email to Payme, which keeps the invoice attachments (PDFs, or scans and text files when there is no PDF), ignores spam and duplicates, and queues them for the agent, up to 20 emailed invoices a day per business. Uploads on the dashboard have their own limit of 20 a day. Postmark is supported as an alternative (`/api/inbound/postmark`, see `.env.example`).
 
 ## Tests
 
@@ -133,7 +133,7 @@ npm run test:agent
 
 The contract tests cover every refusal (including a payment without a Walrus record), signatures (forged, altered, reused, wrong vault, smart-account owners), budgets per period, and a fuzz test that a period's payments never exceed its budget. The agent tests cover the checks, the coded decisions, waiting for new addresses and due dates, email parsing, and the Walrus side: what records contain and leave out, blob ID conversion, the write queue and lock, write-once reuse, retries, storage at intake, and /verify matching a record to a payment.
 
-Latest verification: **13 December 2026**, the Linux production build, **40 contract tests and 236 agent tests** passed, and /verify matched a hosted test payment whose invoice, decision and payment record are all on Walrus mainnet.
+Latest verification: **13 December 2026**, the Linux production build, **40 contract tests and 242 agent tests** passed, and /verify matched a hosted test payment whose invoice, decision and payment record are all on Walrus mainnet.
 
 ## Limits
 

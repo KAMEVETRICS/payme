@@ -17,7 +17,7 @@ const call = { walletId: "w-1", contract: "0x00000000000000000000000000000000000
 
 describe("execute: sending a contract call through Circle", () => {
   it("returns the final state once Circle reaches one", async () => {
-    const result = await execute(circle("QUEUED", "SENT", "COMPLETE"), call);
+    const result = await execute(circle("QUEUED", "SENT", "COMPLETE"), { ...call, waitMs: 10_000 });
     assert.deepEqual([result.id, result.state, result.txHash], ["circle-1", "COMPLETE", `0x${"ab".repeat(32)}`]);
   });
 

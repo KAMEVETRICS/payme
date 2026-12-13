@@ -1,11 +1,11 @@
 // Upload an invoice; the agent reads it, decides, and pays if the rules allow.
-import { mkdirSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
 import { after } from "next/server";
 import type { Decision } from "../../../src/agent/checks.ts";
 import { processInvoice } from "../../../src/agent/process.ts";
 import { HttpError, limit, requireBusiness, route } from "../../../src/web/http.ts";
 import { settleWithin } from "../../../src/web/settle-within.ts";
+import { DAILY_UPLOADS, saveUpload } from "../../../src/web/uploads.ts";
 
 const ALLOWED = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt"]);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -17,7 +17,7 @@ export const POST = route(async (req) => {
   // Check the size before reading the body into memory.
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) throw new HttpError(413, "That file is over 10 MB.");
   const { session, business } = await requireBusiness();
-  // Each upload is a paid model call; cap them per business.
+  // Turn away a flood before reading the files; saveUpload keeps the daily limit.
   limit(`upload:${session.uid}`, 60, 60 * 60 * 1000, "uploads");
   const form = await req.formData();
   const file = form.get("invoice");
@@ -26,10 +26,8 @@ export const POST = route(async (req) => {
   if (!ALLOWED.has(ext)) throw new HttpError(400, "Upload a PDF, an image, or a text file.");
   if (file.size > MAX_BYTES) throw new HttpError(400, "That file is over 10 MB.");
 
-  const dir = `data/uploads/${session.uid}`;
-  mkdirSync(dir, { recursive: true });
-  const path = `${dir}/${Date.now()}${ext}`;
-  writeFileSync(path, Buffer.from(await file.arrayBuffer()));
+  const path = saveUpload(session.uid, ext, Buffer.from(await file.arrayBuffer()));
+  if (!path) throw new HttpError(429, `Payme reads up to ${DAILY_UPLOADS} uploaded invoices a day for each business, and today's are used up. Please try again tomorrow.`);
 
   let decision: Decision | null = null;
   const work = processInvoice(path, business, { onDecided: (d) => (decision = d) });
