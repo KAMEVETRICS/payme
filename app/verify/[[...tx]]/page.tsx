@@ -5,7 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatUnits, type Hex } from "viem";
 import { explorer, tokenSymbol } from "../../../src/arc.ts";
-import { walruscanUrl } from "../../../src/walrus-ids.ts";
+import { blobUrl, walrusNetwork, walruscanUrl, type WalrusNetwork } from "../../../src/walrus-ids.ts";
 import { pastedTx, shownDecision, verifyPayment, type Matches, type Verification } from "../../../src/web/verify.ts";
 import { shareCard } from "../../share-card";
 import { Brand } from "../../ui";
@@ -86,6 +86,8 @@ async function Result({ txHash }: { txHash: Hex }) {
   const allMatch = matches && Object.values(matches).every(Boolean);
   const shown = shownDecision(decision);
   const checks = shown?.checks ?? [];
+  const network = v.recordNetwork ?? walrusNetwork();
+  const invoiceNetwork: WalrusNetwork = record?.invoiceNetwork === "mainnet" ? "mainnet" : "testnet"; // unstated before December 12, 2026: testnet
 
   return (
     <section className="verify-result">
@@ -97,10 +99,10 @@ async function Result({ txHash }: { txHash: Hex }) {
         </p>
         <p className="verdict-line">
           {!record
-            ? "The Walrus record couldn't be fetched right now (testnet storage resets every few months). The on-chain facts above still stand."
+            ? "The Walrus record couldn't be fetched right now (Walrus storage is rented, so old records expire). The on-chain facts above still stand."
             : allMatch
-              ? "The record on Walrus describes exactly this payment."
-              : "The record on Walrus does not match this payment. See the differences below."}
+              ? `The record on Walrus ${network} describes exactly this payment.`
+              : `The record on Walrus ${network} does not match this payment. See the differences below.`}
         </p>
       </div>
 
@@ -133,7 +135,10 @@ async function Result({ txHash }: { txHash: Hex }) {
         <div className="card">
           <span className="eyebrow">THE INVOICE</span>
           <p>
-            The invoice file is stored on Walrus, encrypted. Only the business can open it. Its fingerprint (SHA-256) is{" "}
+            {typeof record.invoiceRef === "string"
+              ? "The invoice file is stored on Walrus, encrypted. Only the business can open it."
+              : "No encrypted copy of this invoice was stored on Walrus; the business has the file."}{" "}
+            Its fingerprint (SHA-256) is{" "}
             <code className="wrap">{String(record.invoiceSha256 ?? "not recorded")}</code>
           </p>
           {typeof record.invoiceSha256 === "string" && <FileCheck expected={record.invoiceSha256} />}
@@ -143,10 +148,10 @@ async function Result({ txHash }: { txHash: Hex }) {
       <div className="card verify-links">
         <span className="eyebrow">SOURCES</span>
         <a href={`${explorer}/tx/${txHash}`} target="_blank" rel="noreferrer">Arc transaction</a>
-        <a href={v.recordUrl} target="_blank" rel="noreferrer">Payment record on Walrus</a>
-        <a href={walruscanUrl(v.blobId)} target="_blank" rel="noreferrer">Record&apos;s blob and Sui certification</a>
+        <a href={blobUrl(v.blobId, network)} target="_blank" rel="noreferrer">Payment record on Walrus {network}</a>
+        <a href={walruscanUrl(v.blobId, network)} target="_blank" rel="noreferrer">Record&apos;s blob and Sui certification</a>
         {v.decisionUrl && <a href={v.decisionUrl} target="_blank" rel="noreferrer">Decision record on Walrus</a>}
-        {typeof record?.invoiceRef === "string" && <a href={walruscanUrl(record.invoiceRef)} target="_blank" rel="noreferrer">Encrypted invoice blob</a>}
+        {typeof record?.invoiceRef === "string" && <a href={walruscanUrl(record.invoiceRef, invoiceNetwork)} target="_blank" rel="noreferrer">Encrypted invoice blob (Walrus {invoiceNetwork})</a>}
       </div>
     </section>
   );

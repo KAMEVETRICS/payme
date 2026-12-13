@@ -23,6 +23,7 @@ const args = {
     decisionRecord: null,
     invoiceSha256: null,
     invoiceRef: null,
+    invoiceNetwork: null,
   },
 };
 const stored: StoredRef = {

@@ -12,7 +12,7 @@ import { CirclePending, circleClient, circleTransaction, execute, type CircleTxR
 import { isFinalCircleState, stillConfirming } from "../circle-states.ts";
 import { vaultAbi } from "../rules.ts";
 import { findPaidLog } from "./vault.ts";
-import { blobIdFromBytes32, blobUrl, bytes32FromBlobId } from "../walrus-ids.ts";
+import { blobIdFromBytes32, blobUrl, bytes32FromBlobId, walrusNetwork } from "../walrus-ids.ts";
 import { storePublic, type StoredRef } from "../walrus.ts";
 import { paymentRecord, type RecordContext } from "./records.ts";
 
@@ -134,7 +134,7 @@ export async function payInvoice(args: PayRequest, deps: PayDeps = chainDeps): P
     if (found) {
       const blobId = blobIdFromBytes32(found.record);
       const kept = args.previous?.status === "failed" && args.previous.record?.blobId === blobId ? args.previous.record : null;
-      return { status: "paid", txHash: found.txHash, circleTxId: "", record: kept ?? { blobId, url: blobUrl(blobId) } };
+      return { status: "paid", txHash: found.txHash, circleTxId: "", record: kept ?? { blobId, url: blobUrl(blobId, walrusNetwork()) } };
     }
   }
   if (refusal) return { status: "refused", ...refusal };

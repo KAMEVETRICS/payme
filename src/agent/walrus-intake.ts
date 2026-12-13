@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import { storeEncrypted, storePublic, type StoredRef } from "../walrus.ts";
-import { decisionRecord, type DecisionFacts } from "./records.ts";
+import { decisionRecord, invoiceCopy, type DecisionFacts } from "./records.ts";
 import type { Receipt } from "./process.ts";
 
 export type IntakeDeps = {
@@ -46,7 +46,7 @@ export async function storeInvoiceAndDecision(
     errors.push(`invoice not stored: ${message(err)}`);
     return null;
   });
-  const record = decisionRecord(facts, { invoiceSha256, invoiceRef: invoice?.blobId ?? null, missingInvoiceCopy: !invoice });
+  const record = decisionRecord(facts, { invoiceSha256, ...invoiceCopy(invoice), missingInvoiceCopy: !invoice });
   const decision = await deps.storePublic(`decision-${facts.decision.action}-${facts.id}`, record, decisionKey(facts.id)).catch((err) => {
     errors.push(`decision record not stored: ${message(err)}`);
     return null;
@@ -70,7 +70,7 @@ export async function storeMissingDecision(
   if (walrus.decision) return walrus.decision.blobId;
   const record = decisionRecord(
     { ...receipt, id: receiptId },
-    { invoiceSha256: walrus.invoiceSha256, invoiceRef: walrus.invoice?.blobId ?? null, missingInvoiceCopy: !walrus.invoice },
+    { invoiceSha256: walrus.invoiceSha256, ...invoiceCopy(walrus.invoice), missingInvoiceCopy: !walrus.invoice },
   );
   try {
     return (await deps.storePublic(`decision-${receipt.decision.action}-${receiptId}`, record, decisionKey(receiptId))).blobId;

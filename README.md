@@ -4,9 +4,9 @@ Payme pays a small business's supplier invoices in USDC (dollar invoices) or EUR
 
 Every payment also has to explain itself. Before the vault pays, Payme stores a public record of the payment on [Walrus](https://www.walrus.xyz), and the vault won't pay without that record's ID. The agent's decision about each invoice is a public Walrus record too, and the invoice file itself is stored on Walrus encrypted with [Seal](https://github.com/MystenLabs/seal). Anyone holding an Arc transaction can check it at [/verify](https://payme.deplace.space/verify): who was paid, how much, under which rule, and why.
 
-> **Status:** working end to end on **Arc testnet** and **Walrus testnet**. It is not ready for real funds; see [Limits](#limits).
+> **Status:** working end to end, with payments on **Arc testnet** and everything it stores on **Walrus mainnet**. It is not ready for real funds; see [Limits](#limits).
 
-Hosted at [payme.deplace.space](https://payme.deplace.space). Try the [demo](https://payme.deplace.space/demo) without signing in: it uses synthetic invoices and scripted chat, and can't send payments. To see a real testnet payment checked against its Walrus records, open [this verification](https://payme.deplace.space/verify/0x970b8f96be6451f9b9dccb5ead84da69ec21140dacb5a2beee6af53e5d149bb9).
+Hosted at [payme.deplace.space](https://payme.deplace.space). Try the [demo](https://payme.deplace.space/demo) without signing in: it uses synthetic invoices and scripted chat, and can't send payments. To see a real testnet payment checked against its Walrus records, open [this verification](https://payme.deplace.space/verify/0xe26d1cab3df48831f77eb94f7b13d34a19f055077047dae03461caf8af18904f).
 
 ## How it works
 
@@ -55,6 +55,7 @@ Payme writes through the [Morse SDK](https://www.npmjs.com/package/@arcadiasyste
 - **One write at a time.** All writes spend from one Sui key, and two transactions using the same coin at once can lock it for an epoch. Writes go through a queue in each process and a lock file shared by the web server and the scheduler.
 - **No paying twice for storage.** A record written for an attempt is kept under a key, so the scheduler's retry of an unpaid invoice reuses it instead of buying new storage.
 - **Short retries for network blips only.** DNS misses, dropped connections and busy Sui or Seal nodes are retried; anything else fails at once.
+- **Its own Seal key server on mainnet.** The public ones there each need an account with their operator, so Payme runs Mysten's `key-server` itself. It's registered on Sui, only Payme's server can reach it, and it answers for Morse's package only. Morse's contract on Sui still decides who may unlock a file: a wallet without Payme's publisher capability is refused.
 
 ## Safety model
 
@@ -82,7 +83,7 @@ Payme writes through the [Morse SDK](https://www.npmjs.com/package/@arcadiasyste
 ## What it uses
 
 - **Arc testnet** for settlement; USDC and EURC through their ERC-20 interfaces (6 decimals). Each rule names the token it pays in; a EUR invoice is paid in EURC and a USD invoice in USDC. Payme never converts between them (vault v4, factory `0xd04314ccda75cb3038d6166ab33a92610ff24942`; businesses on an older vault are offered a move).
-- **Walrus testnet** for the invoice files and records, **Seal** for encrypting invoices, **Sui testnet** for their transactions (SUI pays gas, WAL pays storage), through the **Morse SDK**, `@mysten/walrus` and `@mysten/seal`.
+- **Walrus mainnet** for the invoice files and records, **Seal** for encrypting invoices, **Sui mainnet** for their transactions (SUI pays gas, WAL pays storage), through the **Morse SDK**, `@mysten/walrus` and `@mysten/seal`. A new setup starts on testnet.
 - **Circle Wallets:** user-controlled wallets for owners (email sign-in, signing rules), a developer-controlled wallet for the agent.
 - **OpenRouter** for the model (default `anthropic/claude-sonnet-5.5`, configurable).
 - **Next.js 16**, **viem**, **Hardhat 3** for the contracts.
@@ -100,7 +101,7 @@ npm test                # contract and agent tests
 
 1. **Contracts.** Fund `DEPLOYER_ADDRESS` with testnet USDC from [faucet.circle.com](https://faucet.circle.com), then run `npm run deploy:testnet`. It deploys the factory and writes its address to `deployments/arc-testnet.json`. (The address of an existing deployment is already there.)
 2. **Agent wallet.** With `CIRCLE_API_KEY` set, run `npm run circle:setup`. It registers the Circle entity secret (keep the recovery file it writes to `secrets/`), creates the agent's wallet, and funds it with testnet gas.
-3. **Walrus storage.** Run `npm run walrus:setup`. The first run creates a Sui key, adds it to `.env` as `MORSE_PRIVATE_KEY` and prints its address. Send that address testnet SUI (for gas) and WAL (for storage), then run it again: it creates the Morse publication and its `invoices` and `records` collections and writes their IDs to `.env`. Each environment needs its own key and publication. `MORSE_EPOCHS` sets how many Walrus epochs each upload buys (one testnet epoch is a day; the default is 35).
+3. **Walrus storage.** Run `npm run walrus:setup`. The first run creates a Sui key, adds it to `.env` as `MORSE_PRIVATE_KEY` and prints its address. Send that address testnet SUI (for gas) and WAL (for storage), then run it again: it creates the Morse publication and its `invoices` and `records` collections and writes their IDs to `.env`. Each environment needs its own key and publication. `MORSE_EPOCHS` sets how many Walrus epochs each upload buys (one testnet epoch is a day; the default is 35). To store on mainnet instead, paid for in real SUI and WAL, run `npm run walrus:setup -- mainnet`, register a Seal key server with `npm run seal:register` (the steps are at the top of `scripts/seal-register.ts`), and set `WALRUS_NETWORK=mainnet`.
 4. **Owner sign-in.** In the Circle console, enable **email** under Wallets → User Controlled → Configurator, configure SMTP for the sign-in emails, and copy the App ID to `NEXT_PUBLIC_CIRCLE_APP_ID`. SMTP credentials belong in Circle's console, not in the repository.
 5. **Run it.**
 
@@ -132,13 +133,13 @@ npm run test:agent
 
 The contract tests cover every refusal (including a payment without a Walrus record), signatures (forged, altered, reused, wrong vault, smart-account owners), budgets per period, and a fuzz test that a period's payments never exceed its budget. The agent tests cover the checks, the coded decisions, waiting for new addresses and due dates, email parsing, and the Walrus side: what records contain and leave out, blob ID conversion, the write queue and lock, write-once reuse, retries, storage at intake, and /verify matching a record to a payment.
 
-Latest verification: **10 December 2026**, the Linux production build, **40 contract tests and 182 agent tests** passed before release, and /verify matched the hosted test payment to its Walrus record.
+Latest verification: **13 December 2026**, the Linux production build, **40 contract tests and 236 agent tests** passed, and /verify matched a hosted test payment whose invoice, decision and payment record are all on Walrus mainnet.
 
 ## Limits
 
-- **Testnet only.** Contracts have not been independently reviewed; do not use real funds.
-- **Walrus storage is rented.** Each upload buys `MORSE_EPOCHS` epochs (35 days on testnet by default) and Morse stores blobs as deletable. A record that expires or is deleted shows as missing on /verify; the payment on Arc stays. Renewing storage for older records is not built yet.
-- **One key decrypts invoices.** Seal access is through Payme's publisher capability, so owners open their invoices through Payme rather than with their own key.
+- **Payments are on testnet only.** Contracts have not been independently reviewed; do not use real funds. Only the storage is on a main network, and Payme pays for it.
+- **Walrus storage is rented.** Each upload buys a fixed time, about two years on mainnet (53 epochs, the most Walrus sells at once) and 35 days by default on testnet, and Morse stores blobs as deletable. A record that expires or is deleted shows as missing on /verify; the payment on Arc stays. Renewing storage for older records is not built yet.
+- **One key decrypts invoices.** Seal access is through Payme's publisher capability, so owners open their invoices through Payme rather than with their own key. On mainnet Payme also runs the only key server; if its seed were lost, the copies on Walrus could not be opened.
 - **File storage.** Businesses, decisions and the email queue are files under `data/` and `receipts/` on one server. A database is needed before more than a few businesses.
 - **One server process.** Rate limits and sign-in state live in memory.
 - **Invoice authenticity.** An approved payout address constrains where funds can go; it does not prove that an email is a genuine supplier obligation. Sender/business verification remains needed.

@@ -11,11 +11,12 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Receipt } from "../agent/process.ts";
 import { contentTypeFor } from "../agent/walrus-intake.ts";
+import type { WalrusNetwork } from "../walrus-ids.ts";
 import { readEncrypted } from "../walrus.ts";
 import { receiptIdOf } from "./activity.ts";
 
 export type OriginalDeps = {
-  readEncrypted: (ref: { entryId: number }) => Promise<Uint8Array>;
+  readEncrypted: (ref: { entryId: number; network?: WalrusNetwork }) => Promise<Uint8Array>;
   readLocal: (file: string) => Uint8Array;
 };
 

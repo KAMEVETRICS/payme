@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { runChecks } from "../../src/agent/checks.ts";
-import { decisionRecord, paymentAuthority, paymentRecord } from "../../src/agent/records.ts";
+import { decisionRecord, paymentAuthority, paymentRecord, recordContext } from "../../src/agent/records.ts";
 import type { RuleState, VaultState } from "../../src/agent/vault.ts";
 import { EURC, USDC } from "../../src/arc.ts";
 
@@ -18,6 +18,7 @@ const input = {
   decisionRecord: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
   invoiceSha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   invoiceRef: null,
+  invoiceNetwork: null,
 };
 
 describe("paymentRecord: the public record a payment carries on chain", () => {
@@ -80,7 +81,7 @@ describe("decisionRecord: the public record of what the agent decided", () => {
     checks: [{ id: "budget", ok: false, detail: "Only 12.5 USDC remains under this rule." }],
     decision: { action: "ask" as const, reason: "Over the weekly budget." },
   };
-  const refs = { invoiceSha256: input.invoiceSha256, invoiceRef: null, missingInvoiceCopy: true };
+  const refs = { invoiceSha256: input.invoiceSha256, invoiceRef: null, invoiceNetwork: null, missingInvoiceCopy: true };
 
   it("doesn't name the business", () => {
     assert.doesNotMatch(JSON.stringify(decisionRecord(facts, refs)), /Owner Test Imports/);
@@ -123,6 +124,14 @@ describe("decisionRecord: the public record of what the agent decided", () => {
     assert.equal(stored.invoiceRef, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
     assert.equal(stored.missingInvoiceCopy, false);
   });
+
+  it("says which Walrus network the encrypted invoice is on, and nothing when there is no copy", () => {
+    const copy = { invoiceRef: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", invoiceNetwork: "mainnet" as const };
+    assert.equal((decisionRecord(facts, { ...refs, ...copy, missingInvoiceCopy: false }) as Record<string, unknown>).invoiceNetwork, "mainnet");
+    assert.equal((paymentRecord({ ...input, ...copy }) as Record<string, unknown>).invoiceNetwork, "mainnet");
+    assert.equal((decisionRecord(facts, refs) as Record<string, unknown>).invoiceNetwork, null);
+    assert.equal((paymentRecord(input) as Record<string, unknown>).invoiceNetwork, null);
+  });
 });
 
 describe("decisionRecord: nothing the invoice itself said is published", () => {
@@ -138,7 +147,7 @@ describe("decisionRecord: nothing the invoice itself said is published", () => {
     ruleId: 3,
     seen: { chainTime: "2026-12-10T10:00:00.000Z", token: "USDC" as const, vaultBalanceUsdc: "100", capRemainingUsdc: "500", ruleRemainingUsdc: "100" },
   };
-  const refs = { invoiceSha256: input.invoiceSha256, invoiceRef: null, missingInvoiceCopy: false };
+  const refs = { invoiceSha256: input.invoiceSha256, invoiceRef: null, invoiceNetwork: null, missingInvoiceCopy: false };
   const NOW = BigInt(Date.parse("2026-12-10T10:00:00Z") / 1000);
   const payee = "0x00000000000000000000000000000000000000bb" as const;
   const rule: RuleState = {
@@ -228,4 +237,20 @@ describe("paymentAuthority: a payment tried again keeps the authority it first h
   });
   it("the agent's own decision to pay stays the agent's", () => assert.equal(paymentAuthority("pay", false), "agent"));
   it("a held invoice paid when it came due is the scheduler's", () => assert.equal(paymentAuthority("hold", false), "scheduler"));
+});
+
+describe("recordContext: a payment of an invoice already on file", () => {
+  const walrus = (invoice: { blobId: string; network?: "testnet" | "mainnet" } | null) => ({ walrus: { invoice, invoiceSha256: input.invoiceSha256, decision: null } });
+
+  it("says where this invoice's encrypted copy is, not where new ones go", () => {
+    assert.equal(recordContext(walrus({ blobId: "b", network: "mainnet" }), "r", "agent").invoiceNetwork, "mainnet");
+    assert.equal(recordContext(walrus({ blobId: "b", network: "testnet" }), "r", "scheduler").invoiceNetwork, "testnet");
+    assert.equal(recordContext(walrus({ blobId: "b" }), "r", "scheduler").invoiceNetwork, "testnet");
+  });
+  it("says nothing when no copy was stored", () => {
+    const context = recordContext(walrus(null), "r", "agent");
+    assert.equal(context.invoiceRef, null);
+    assert.equal(context.invoiceNetwork, null);
+    assert.equal(recordContext({}, "r", "agent").invoiceNetwork, null);
+  });
 });

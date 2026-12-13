@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { formatEther, formatUnits, type Address } from "viem";
 import { publicClient, requireEnv } from "../arc.ts";
 import { ARC_TESTNET, circleClient } from "../circle.ts";
+import { walrusNetwork, type WalrusNetwork } from "../walrus-ids.ts";
 import { walrusBalances, walrusConfigured } from "../walrus.ts";
 
 export const LOW_GAS = 2n * 10n ** 18n;
@@ -13,7 +14,7 @@ const HOUR = 60 * 60 * 1000;
 const FAUCET_EVERY = 12 * HOUR;
 const ALERT_EVERY = 6 * HOUR;
 
-type OpsState = { faucetAt?: string; alertAt?: string; walrusAlertAt?: string };
+type OpsState = { faucetAt?: string; alertAt?: string; walrusAlertAt?: string; walrusMainnetAlertAt?: string };
 const load = (): OpsState => (existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as OpsState) : {});
 const save = (s: OpsState) => {
   mkdirSync("data", { recursive: true });
@@ -79,36 +80,45 @@ export async function watchAgentGas(): Promise<string[]> {
 // Every payment needs its record stored on Walrus first, so a Walrus key without SUI (gas)
 // or WAL (storage) stops payments. Both have 9 decimals.
 const LOW_SUI = 200_000_000n; // 0.2 SUI
-const LOW_WAL = 100_000_000n; // 0.1 WAL
+// A paid invoice is three uploads: the encrypted invoice, the decision and the payment record.
+// Each costs about 0.012 WAL on testnet and 0.4 on mainnet (December 2026, 53 epochs).
+const LOW_WAL = { testnet: 100_000_000n, mainnet: 12_000_000_000n }; // 0.1 WAL, 12 WAL
 
-export function walrusFundsProblem({ sui, wal }: { sui: bigint; wal: bigint }): string | null {
+export function walrusFundsProblem(network: WalrusNetwork, { sui, wal }: { sui: bigint; wal: bigint }): string | null {
   const low = [
     ...(sui < LOW_SUI ? [`${formatUnits(sui, 9)} SUI for gas (below 0.2)`] : []),
-    ...(wal < LOW_WAL ? [`${formatUnits(wal, 9)} WAL for storage (below 0.1)`] : []),
+    ...(wal < LOW_WAL[network] ? [`${formatUnits(wal, 9)} WAL for storage (below ${formatUnits(LOW_WAL[network], 9)})`] : []),
   ];
-  return low.length ? `the Walrus key has only ${low.join(" and ")}` : null;
+  return low.length ? `the Walrus key on ${network} has only ${low.join(" and ")}` : null;
 }
 
-/** Check the Walrus key's SUI and WAL; alert at most every 6 hours when low. Never throws. */
+const TOP_UP: Record<WalrusNetwork, string> = {
+  testnet: "Top it up on Sui testnet: SUI from https://faucet.sui.io, WAL by swapping SUI at https://stake-wal.wal.app.",
+  mainnet: "Top it up on Sui mainnet by sending it SUI and WAL. These are real tokens.",
+};
+
+/** Check the Walrus key's SUI and WAL on the network it pays on; alerts at most every 6 hours when low. Never throws. */
 export async function watchWalrusFunds(): Promise<string[]> {
-  if (!walrusConfigured()) return [];
   const notes: string[] = [];
   try {
-    const { address, sui, wal } = await walrusBalances();
-    const problem = walrusFundsProblem({ sui, wal });
+    if (!walrusConfigured()) return notes;
+    const network = walrusNetwork();
+    const alertAt = network === "mainnet" ? "walrusMainnetAlertAt" : "walrusAlertAt";
+    const { address, sui, wal } = await walrusBalances(network);
+    const problem = walrusFundsProblem(network, { sui, wal });
     if (!problem) return notes;
     notes.push(problem);
     const state = load();
-    if (since(state.walrusAlertAt) > ALERT_EVERY) {
+    if (since(state[alertAt]) > ALERT_EVERY) {
       const sent = await alertOps(
-        "Payme: Walrus key is low on SUI or WAL",
-        `Payme's Walrus key ${address} has ${problem.replace("the Walrus key has only ", "")}. Every payment stores its record on Walrus first, so payments stop when this runs out.\n\nTop it up on Sui testnet: SUI from https://faucet.sui.io, WAL by swapping SUI at https://stake-wal.wal.app.`,
+        `Payme: Walrus key is low on SUI or WAL (${network})`,
+        `Payme's Walrus key ${address} has ${problem.replace(/^the Walrus key on \w+ has only /, "")} on ${network}. Every payment stores its record on Walrus first, so payments stop when this runs out.\n\n${TOP_UP[network]}`,
       ).catch((err) => {
         notes.push(`could not send the alert: ${err instanceof Error ? err.message : err}`);
         return false;
       });
       if (sent) {
-        state.walrusAlertAt = new Date().toISOString();
+        state[alertAt] = new Date().toISOString();
         save(state);
         notes.push("alert emailed");
       }

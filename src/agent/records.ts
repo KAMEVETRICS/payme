@@ -7,6 +7,7 @@
 // records carry only its SHA-256 and Walrus ID.
 import type { Address, Hex } from "viem";
 import { tokenSymbol } from "../arc.ts";
+import { networkOf, type WalrusNetwork } from "../walrus-ids.ts";
 import type { Check, Decision } from "./checks.ts";
 import type { Receipt } from "./process.ts";
 
@@ -18,8 +19,16 @@ export type RecordContext = {
   receiptId: string;
   decisionRecord: string | null; // Walrus blob ID of the decision record
   invoiceSha256: string | null;
-  invoiceRef: string | null; // Walrus blob ID of the encrypted invoice
-};
+} & InvoiceCopy;
+
+/** Where an invoice's encrypted copy is on Walrus; nulls when none was stored. */
+export type InvoiceCopy = { invoiceRef: string | null; invoiceNetwork: WalrusNetwork | null };
+
+type StoredCopy = { blobId: string; network?: WalrusNetwork };
+export const invoiceCopy = (stored: StoredCopy | null | undefined): InvoiceCopy => ({
+  invoiceRef: stored?.blobId ?? null,
+  invoiceNetwork: stored ? networkOf(stored) : null,
+});
 
 export type PaymentRecordInput = RecordContext & {
   vault: Address;
@@ -48,6 +57,7 @@ export function paymentRecord(input: PaymentRecordInput): object {
     decisionRecord: input.decisionRecord,
     invoiceSha256: input.invoiceSha256,
     invoiceRef: input.invoiceRef,
+    invoiceNetwork: input.invoiceNetwork,
     createdAt: new Date().toISOString(),
   };
 }
@@ -63,7 +73,7 @@ export function paymentAuthority(action: Decision["action"], approvedByOwner: bo
 
 /** The record context for a payment of an invoice already on file (scheduler, approvals, retries). */
 export function recordContext(
-  receipt: { walrus?: { decision: { blobId: string } | null; invoice: { blobId: string } | null; invoiceSha256: string } },
+  receipt: { walrus?: { decision: { blobId: string } | null; invoice: StoredCopy | null; invoiceSha256: string } },
   receiptId: string,
   authorisedBy: AuthorisedBy,
 ): RecordContext {
@@ -72,7 +82,7 @@ export function recordContext(
     receiptId,
     decisionRecord: receipt.walrus?.decision?.blobId ?? null,
     invoiceSha256: receipt.walrus?.invoiceSha256 ?? null,
-    invoiceRef: receipt.walrus?.invoice?.blobId ?? null,
+    ...invoiceCopy(receipt.walrus?.invoice),
   };
 }
 
@@ -82,7 +92,7 @@ export type DecisionFacts = Pick<
   "at" | "vault" | "source" | "readBy" | "invoice" | "invoiceId" | "supplier" | "matchedBy" | "ruleId" | "seen" | "checks" | "decision"
 > & { id: string };
 
-export type InvoiceRefs = { invoiceSha256: string; invoiceRef: string | null; missingInvoiceCopy: boolean };
+export type InvoiceRefs = { invoiceSha256: string; missingInvoiceCopy: boolean } & InvoiceCopy;
 
 // Two checks quote the invoice's own words when they fail (text aimed at the agent, and the
 // reader's other concerns, which can repeat bank details or prices). The public record says
@@ -168,6 +178,7 @@ export function decisionRecord(d: DecisionFacts, refs: InvoiceRefs): object {
     decision: publicDecision(d.decision),
     invoiceSha256: refs.invoiceSha256,
     invoiceRef: refs.invoiceRef,
+    invoiceNetwork: refs.invoiceNetwork,
     missingInvoiceCopy: refs.missingInvoiceCopy,
   };
 }

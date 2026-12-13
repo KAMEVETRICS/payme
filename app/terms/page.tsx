@@ -12,15 +12,15 @@ export default function Terms() {
     <PlainPage className="legal">
       <p className="eyebrow">TERMS</p>
       <h1>Terms of use</h1>
-      <p className="legal-updated">Updated 10 December 2026</p>
+      <p className="legal-updated">Updated 13 December 2026</p>
       <p className="plain-lead">
         By using Payme you agree to these terms. They&rsquo;re short because Payme is a hackathon project, not a finished product.
       </p>
 
       <h2>A test service</h2>
       <p>
-        Payme runs on Arc testnet and Sui testnet and uses test tokens (USDC and EURC on Arc, SUI and WAL for Walrus) that have no
-        real value.
+        Payme&rsquo;s payments run on Arc testnet with test USDC and EURC, which have no real value. Payme itself pays to store
+        its records and encrypted invoices on Walrus mainnet.
         Don&rsquo;t send real money, or tokens from a main network, to any Payme wallet or vault: they may be lost for good.
       </p>
 

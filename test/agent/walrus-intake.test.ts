@@ -29,7 +29,7 @@ const facts = {
 function deps(overrides: Partial<IntakeDeps> = {}) {
   const published: object[] = [];
   const base: IntakeDeps = {
-    storeEncrypted: async () => ({ ...ref(INVOICE_ID), sealId: "abcd" }),
+    storeEncrypted: async () => ({ ...ref(INVOICE_ID), network: "mainnet", sealId: "abcd" }),
     storePublic: async (_name, doc) => (published.push(doc), ref(DECISION_ID)),
   };
   return { deps: { ...base, ...overrides }, published };
@@ -45,6 +45,7 @@ describe("storeInvoiceAndDecision: what an arriving invoice leaves on Walrus", (
     assert.equal(walrus.error, undefined);
     const record = t.published[0] as Record<string, unknown>;
     assert.equal(record.invoiceRef, INVOICE_ID);
+    assert.equal(record.invoiceNetwork, "mainnet");
     assert.equal(record.invoiceSha256, sha);
     assert.equal(record.missingInvoiceCopy, false);
   });
@@ -56,6 +57,7 @@ describe("storeInvoiceAndDecision: what an arriving invoice leaves on Walrus", (
     assert.equal(walrus.decision?.blobId, DECISION_ID);
     assert.match(walrus.error ?? "", /Seal key servers unreachable/);
     assert.equal((t.published[0] as Record<string, unknown>).missingInvoiceCopy, true);
+    assert.equal((t.published[0] as Record<string, unknown>).invoiceNetwork, null);
   });
 
   it("if Walrus is down entirely, it never throws: the invoice still gets decided", async () => {

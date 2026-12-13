@@ -6,8 +6,6 @@ import { describe, it } from "node:test";
 import { WalrusBackoff, createKeyedWrites } from "../../src/walrus-once.ts";
 import { createQueue, WalrusTimeout } from "../../src/walrus-queue.ts";
 
-const later = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
-
 const MINUTE = 60_000;
 
 function setup() {
@@ -16,9 +14,8 @@ function setup() {
   const clock = { now: Date.parse("2026-12-10T12:00:00Z") };
   const once = createKeyedWrites(join(dir, "written"), () => clock.now);
   let writes = 0;
-  const write = (blobId: string, ms = 0) => async () => {
+  const write = (blobId: string) => async () => {
     writes++;
-    await later(ms, null);
     return { blobId };
   };
   return { queued, once, write, writes: () => writes, clock };
@@ -27,8 +24,17 @@ function setup() {
 describe("a record that outlasts its caller is bought once", () => {
   it("the next write under the same key gets the record that finished after its caller gave up", async () => {
     const { queued, once, write, writes } = setup();
-    await assert.rejects(queued(() => once("payment:r-1:k", write("first", 100)), 20), WalrusTimeout);
-    assert.deepEqual(await queued(() => once("payment:r-1:k", write("second")), 1_000), { blobId: "first" });
+    // The half second is for the write to start on a busy machine. It can't finish before `finish`.
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const slow = async () => {
+      const ref = await write("first")();
+      await finished;
+      return ref;
+    };
+    await assert.rejects(queued(() => once("payment:r-1:k", slow), 500), WalrusTimeout);
+    finish();
+    assert.deepEqual(await queued(() => once("payment:r-1:k", write("second")), 4_000), { blobId: "first" });
     assert.equal(writes(), 1, "the second attempt must not pay for another record");
   });
 

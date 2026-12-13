@@ -13,11 +13,11 @@ export default function Privacy() {
     <PlainPage className="legal">
       <p className="eyebrow">PRIVACY</p>
       <h1>Privacy policy</h1>
-      <p className="legal-updated">Updated 10 December 2026</p>
+      <p className="legal-updated">Updated 13 December 2026</p>
       <p className="plain-lead">
-        Payme is a payables agent built for the Arc + Walrus Challenge. It runs on test networks (Arc testnet, and Sui testnet
-        for Walrus) and moves test tokens only. Its developer runs it and can be reached through the project&rsquo;s{" "}
-        <a href={GITHUB}>GitHub page</a>. This page says what Payme keeps, who else handles it, and what becomes public.
+        Payme is a payables agent built for the Arc + Walrus Challenge. Payments run on Arc testnet and move test tokens
+        only. Public records and encrypted invoice files are stored on Walrus mainnet. Its developer runs it and can be
+        reached through the project&rsquo;s <a href={GITHUB}>GitHub page</a>. This page says what Payme keeps, who else handles it, and what becomes public.
       </p>
 
       <h2>What Payme keeps</h2>
@@ -38,7 +38,7 @@ export default function Privacy() {
         <li>Circle runs sign-in and the wallets. Your email address goes to Circle, which emails you each sign-in code through Resend, an email delivery service.</li>
         <li>OpenRouter sends your invoice files and chat messages to the AI model Payme uses, at a company that hosts it. The model reads the invoices, drafts the agent&rsquo;s decisions and answers you in chat.</li>
         <li>Cloudflare carries every visit to Payme, and receives the email sent to your Payme address before Payme does.</li>
-        <li>Walrus and Seal store and protect records and invoice files, as described below.</li>
+        <li>Walrus stores the public records and the encrypted invoice files, as described below.</li>
       </ul>
       <p>Payme has no advertising and no analytics, and it doesn&rsquo;t sell or share your data with anyone else. Each of these services has its own privacy policy for what it holds.</p>
 
@@ -46,8 +46,8 @@ export default function Privacy() {
       <p>Read this part carefully. Records on Arc are permanent, and anyone can copy a Walrus record while it&rsquo;s stored, so treat all of this as public for good.</p>
       <ul>
         <li>Your vault, its supplier rules and its payments live on the Arc blockchain. Anyone can see your vault&rsquo;s address; each rule&rsquo;s supplier wallet, token, budget and period; and each payment&rsquo;s supplier wallet, token and amount, with the IDs of its invoice and record.</li>
-        <li>Every invoice Payme reads gets a decision record on Walrus, a public storage network, and every payment gets a payment record. Anyone can read them for as long as Payme pays Walrus to store them. They hold your vault&rsquo;s address, how and when the invoice arrived, the supplier&rsquo;s name and wallet address, the invoice number, its dates, currency and total, the checks Payme ran and the agent&rsquo;s reasons. They never hold your business&rsquo;s name, any email address, or the invoice file.</li>
-        <li>The invoice file goes on Walrus too, encrypted with Seal so that only Payme can open it, to show it to you. The encrypted copy is public; its contents aren&rsquo;t.</li>
+        <li>Every invoice Payme reads gets a decision record on Walrus, a public storage network, and every payment gets a payment record. Anyone can read them for as long as Payme pays Walrus to store them. They hold your vault&rsquo;s address, how and when the invoice arrived, the supplier&rsquo;s wallet address, the invoice&rsquo;s dates, currency and total, the checks Payme ran, and the agent&rsquo;s decision with a reason in Payme&rsquo;s own words. They don&rsquo;t hold your business&rsquo;s name, the supplier&rsquo;s name, the invoice number, any email address, or the invoice file. Records made before 11 December 2026 also hold the supplier&rsquo;s name, the invoice number and the agent&rsquo;s own reason.</li>
+        <li>The invoice file goes on Walrus too, encrypted with Seal so that only Payme can open it, to show it to you. Payme runs the key server that unlocks it. The encrypted copy is public; its contents aren&rsquo;t.</li>
       </ul>
 
       <h2>Cookies and browser storage</h2>

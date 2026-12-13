@@ -4,11 +4,13 @@
 // only payments Payme's agent sent: a vault's owner can make any address its agent, which
 // could then pay with a record it wrote itself.
 import { existsSync, readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { decodeEventLog, getAddress, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
 import { publicClient } from "../arc.ts";
 import { PAID_BEFORE_V4, PAID_EVENT } from "../agent/vault.ts";
 import { publicReason, withoutNames } from "../agent/records.ts";
-import { blobIdFromBytes32, blobUrl, bytes32FromBlobId } from "../walrus-ids.ts";
+import { blobIdFromBytes32, blobUrl, bytes32FromBlobId, type WalrusNetwork } from "../walrus-ids.ts";
+import { fetchBlob } from "../walrus-read.ts";
 import { listBusinesses } from "./store.ts";
 
 const PAID_V4 = [PAID_EVENT] as const;
@@ -108,15 +110,39 @@ export function trustedAgents(): Set<string> {
   return new Set(agents.filter(Boolean).map((a) => a.toLowerCase()));
 }
 
+type Json = Record<string, unknown>;
+
 async function fetchJson(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    const response = await fetchBlob(url, { signal: AbortSignal.timeout(10_000) });
     if (!response.ok) return null;
     const value: unknown = await response.json();
     return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   } catch {
-    return null; // Walrus unreachable, the blob expired (testnet resets) or it isn't JSON
+    return null; // Walrus unreachable, the blob isn't on that network or expired, or it isn't JSON
   }
+}
+
+/**
+ * A public record, from whichever Walrus network holds it: records moved from testnet to
+ * mainnet on December 12, 2026, and older ones stay on testnet. The ID on chain is made from
+ * the record's content, so it can't name one record on testnet and another on mainnet. If both
+ * have it, mainnet's copy is the one used: it's stored for longer. Once testnet has answered,
+ * mainnet gets `patienceMs` more to do so.
+ */
+export async function fetchRecord(
+  blobId: string,
+  read: (url: string) => Promise<Json | null> = fetchJson,
+  patienceMs = 2_000,
+): Promise<{ doc: Json; network: WalrusNetwork } | null> {
+  const lookup = async (network: WalrusNetwork) => {
+    const doc = await read(blobUrl(blobId, network));
+    return doc && { doc, network };
+  };
+  const mainnet = lookup("mainnet");
+  const testnet = lookup("testnet");
+  const enough = testnet.then((found) => (found ? delay(patienceMs, null) : mainnet));
+  return (await Promise.race([mainnet, enough])) ?? testnet;
 }
 
 export type Verification =
@@ -126,11 +152,11 @@ export type Verification =
       txHash: Hex;
       chain: PaidFacts;
       blobId: string;
-      recordUrl: string;
-      record: Record<string, unknown> | null; // null: the record couldn't be fetched
+      record: Json | null; // null: the record couldn't be fetched
+      recordNetwork: WalrusNetwork | null; // where it was found
       matches: Matches | null;
-      decision: Record<string, unknown> | null; // the decision record the payment record points to
-      decisionUrl: string | null;
+      decision: Json | null; // the decision record the payment record points to
+      decisionUrl: string | null; // null when it couldn't be fetched
     };
 
 export async function verifyPayment(txHash: Hex): Promise<Verification> {
@@ -148,20 +174,20 @@ export async function verifyPayment(txHash: Hex): Promise<Verification> {
   if (found.kind !== "payment") return { kind: found.kind, txHash };
 
   const blobId = blobIdFromBytes32(found.chain.record);
-  const recordUrl = blobUrl(blobId);
-  const record = await fetchJson(recordUrl);
+  const stored = await fetchRecord(blobId);
+  const record = stored?.doc ?? null;
   const decisionId = typeof record?.decisionRecord === "string" && isBlobId(record.decisionRecord) ? record.decisionRecord : null;
-  const decisionUrl = decisionId ? blobUrl(decisionId) : null;
+  const decision = decisionId ? await fetchRecord(decisionId) : null;
   return {
     kind: "payment",
     txHash,
     chain: found.chain,
     blobId,
-    recordUrl,
     record,
+    recordNetwork: stored?.network ?? null,
     matches: record ? compareRecord(found.chain, record) : null,
-    decision: decisionUrl ? await fetchJson(decisionUrl) : null,
-    decisionUrl,
+    decision: decision?.doc ?? null,
+    decisionUrl: decisionId && decision ? blobUrl(decisionId, decision.network) : null,
   };
 }
 

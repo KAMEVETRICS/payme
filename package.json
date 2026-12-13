@@ -14,7 +14,8 @@
     "circle:setup": "hardhat build && node --env-file=.env scripts/circle-setup.ts",
     "agent": "node --env-file=.env scripts/agent.ts",
     "scheduler": "node --env-file=.env scripts/scheduler.ts",
-    "walrus:setup": "node --env-file=.env scripts/walrus-setup.ts"
+    "walrus:setup": "node --env-file=.env scripts/walrus-setup.ts",
+    "seal:register": "node --env-file=.env scripts/seal-register.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
